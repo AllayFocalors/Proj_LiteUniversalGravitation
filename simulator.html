@@ -7,8 +7,9 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #000; color: #eee; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; }
-  #app { display: flex; height: 100vh; width: 100vw; }
-  #canvasWrap { flex: 1; position: relative; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  #stage { flex: 1; display: flex; min-height: 0; min-width: 0; }
+  #canvasWrap { flex: 1; position: relative; overflow: hidden; min-width: 0; }
   canvas { display: block; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
   #panel { width: 340px; background: #0d0d1a; border-left: 1px solid #222; padding: 12px; overflow-y: auto; }
@@ -28,10 +29,19 @@
   .bodyItem button { width: auto; padding: 2px 6px; font-size: 11px; }
   #status { font-size: 12px; color: #8f8; margin-top: 6px; min-height: 16px; }
   .hint { font-size: 11px; color: #777; margin-top: 4px; }
+  /* 时间轴区 */
+  #tlResizer { height: 6px; flex: none; cursor: ns-resize; background: #101020; border-top: 1px solid #222; border-bottom: 1px solid #222; }
+  #tlResizer:hover { background: #1f1f3a; }
+  #timeline { height: 100px; min-height: 60px; flex: none; background: #07070d; overflow-y: auto; overflow-x: hidden; }
+  #timeline canvas { display: block; cursor: pointer; }
+  .ctxMenu { position: fixed; z-index: 999; background: #1a1a2e; border: 1px solid #444; border-radius: 4px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,0.7); }
+  .ctxMenu button { width: auto; padding: 4px 10px; font-size: 12px; background: #8a2e2e; border: none; border-radius: 3px; }
+  .ctxMenu button:hover { background: #a83a3a; }
 </style>
 </head>
 <body>
 <div id="app">
+  <div id="stage">
   <div id="canvasWrap"><canvas id="c"></canvas></div>
   <div id="panel">
     <h2>控制</h2>
@@ -46,6 +56,10 @@
       <button id="zoomReset">重置视图</button>
     </div>
     <div id="status">状态：就绪</div>
+    <div class="row" style="margin-top:6px;">
+      <label>运行倍速（默认 1）</label>
+      <input id="speed" type="number" value="1" min="0.05" max="100" step="0.1" />
+    </div>
   <div class="row">
     <label><input type="checkbox" id="showTrails" checked /> 显示轨迹</label>
   </div>
@@ -101,13 +115,17 @@
     </div>
     <div id="editHint" class="hint">点击一个天体以编辑其属性。</div>
   </div>
+  </div>
+  <div id="tlResizer" title="拖动调整时间轴区高度"></div>
+  <div id="timeline"><canvas id="tlc"></canvas></div>
 </div>
 
 <script>
 // ===================== 配置与状态 =====================
 const G = 1.0;              // 引力常数（缩放单位）
-const DT = 0.01;            // 时间步长
+const DT = 0.01;            // 时间步长（1 倍速下每帧推进的时间）
 const SUBSTEPS = 4;         // 子步数，提升稳定性
+const SUB_DT = DT / SUBSTEPS; // 单个子步的最大时间间隔
 const SOFTENING = 0.5;      // 软化长度，避免奇点
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -122,6 +140,20 @@ let isPanning = false;
 let panStart = null;
 let nextId = 1;
 let stars = [];
+let speed = 1;      // 运行倍速
+
+// ===== 时间轴 / 平行宇宙分支状态 =====
+const tlc = document.getElementById('tlc');
+const timeline = { root: null, active: null, scrubT: 0 }; // 时间线树的根（主时间线）与当前活动线
+let simTime = 0;     // 模拟时间：每帧按 DT × 倍速 累加
+let dirty = false;   // 本次暂停期间是否改动过物理数据（分叉判定依据）
+let lineSeq = 0;     // 时间线编号
+let scrubbing = false;
+let tlMetrics = { rows: [], t0: 0, pxPerT: 0, left: 6 };
+let lineMenuEl = null;
+let tlCache = { ver: -1, rows: [] };
+let tlVer = 0;
+let lastActiveRow = -1;
 
 // 世界坐标 <-> 屏幕坐标
 function w2s(p){ return { x: p.x*view.scale + view.tx, y: p.y*view.scale + view.ty }; }
@@ -143,8 +175,6 @@ function genStars(){
 }
 
 // ===================== 天体数据结构 =====================
-let trails = {}; // id -> array of {x,y}
-const TRAIL_MAX = 400;
 
 function makeBody(type, mass, radiusManual, vx, vy, x, y, color){
   const m = Math.max(1e-6, mass);
@@ -184,8 +214,11 @@ function computeAcc(){
 }
 
 function stepPhysics(){
-  const dt = DT / SUBSTEPS;
-  for (let s=0;s<SUBSTEPS;s++){
+  // 按倍速决定子步数：每个子步不超过 SUB_DT，高倍速下仍保持同样精度
+  const totalDt = DT * speed;
+  const sub = Math.max(1, Math.min(128, Math.ceil(totalDt / SUB_DT)));
+  const dt = totalDt / sub;
+  for (let s=0;s<sub;s++){
     computeAcc();
     for (const b of bodies){
       b.vel.x += b.acc.x * dt;
@@ -194,10 +227,15 @@ function stepPhysics(){
       b.pos.y += b.vel.y * dt;
     }
   }
-  // 记录轨迹（每帧一次）
-  for (const b of bodies){
-    b.trail.push({ x: b.pos.x, y: b.pos.y });
-    if (b.trail.length > TRAIL_MAX) b.trail.shift();
+  // 记录轨迹（每帧一次，未勾选“显示轨迹”时不记录）
+  // 只有移动超过约半个屏幕像素才记点，避免静止天体堆积重复点
+  if (document.getElementById('showTrails').checked){
+    for (const b of bodies){
+      const last = b.trail[b.trail.length-1];
+      if (!last || Math.hypot(b.pos.x-last.x, b.pos.y-last.y)*view.scale >= 0.5){
+        b.trail.push({ x: b.pos.x, y: b.pos.y });
+      }
+    }
   }
 }
 
@@ -348,6 +386,7 @@ canvas.addEventListener('mousemove', e => {
     const w = s2w({ x: mx - dragging.offsetX, y: my - dragging.offsetY });
     dragging.body.pos.x = w.x;
     dragging.body.pos.y = w.y;
+    dirty = true;   // 暂停期间拖拽改动了物理数据 → 下次播放将分叉
   } else if (isPanning && panStart){
     view.tx = panStart.tx + (mx - panStart.x);
     view.ty = panStart.ty + (my - panStart.y);
@@ -393,17 +432,35 @@ function restoreSnapshot(){
 document.getElementById('playBtn').addEventListener('click', () => {
   if (running) return;
   snapshot = snapshotState();
+  const forked = beginPlayback();
   running = true;
-  setStatus('运行中');
+  setStatus(forked
+    ? '已从当前时刻分叉出 ' + forked + '，运行中（' + speed + 'x）'
+    : '运行中（' + speed + 'x）');
 });
 document.getElementById('pauseBtn').addEventListener('click', () => {
   running = false;
-  setStatus('已暂停（可拖拽天体）');
+  setStatus('已暂停（' + speed + 'x，可拖拽天体）');
 });
 document.getElementById('resetBtn').addEventListener('click', () => {
   running = false;
   restoreSnapshot();
   setStatus('已归位到播放前状态');
+});
+
+// 取消勾选“显示轨迹”时擦除已有轨迹
+document.getElementById('showTrails').addEventListener('change', e => {
+  if (!e.target.checked){
+    for (const b of bodies) b.trail = [];
+    setStatus('轨迹已擦除');
+  }
+});
+
+// 运行倍速
+document.getElementById('speed').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  speed = (isNaN(v) || v <= 0) ? 1 : Math.min(100, v);
+  setStatus('倍速 ' + speed + 'x');
 });
 
 document.getElementById('zoomIn').addEventListener('click', () => { view.scale = Math.min(50, view.scale*1.3); });
@@ -420,6 +477,7 @@ document.getElementById('createBtn').addEventListener('click', () => {
   const x = parseFloat(document.getElementById('bX').value) || 0;
   const y = parseFloat(document.getElementById('bY').value) || 0;
   bodies.push(makeBody(type, mass, radius, vx, vy, x, y, document.getElementById('bColor').value));
+  dirty = true;
   refreshList();
 });
 
@@ -439,12 +497,14 @@ document.getElementById('applyEdit').addEventListener('click', () => {
   b.vel.y = parseFloat(document.getElementById('eVy').value) || 0;
   b.pos.x = parseFloat(document.getElementById('eX').value) || 0;
   b.pos.y = parseFloat(document.getElementById('eY').value) || 0;
+  dirty = true;
   refreshList();
   setStatus('天体 #' + b.id + ' 已更新');
 });
 document.getElementById('deleteSelected').addEventListener('click', () => {
   if (!selectedBody) return;
   bodies = bodies.filter(x => x.id !== selectedBody.id);
+  dirty = true;
   closeEdit();
   refreshList();
   setStatus('天体已删除');
@@ -470,6 +530,7 @@ document.getElementById('presetSolar').addEventListener('click', () => {
     const v = Math.sqrt(G*1000/p.dist);
     addBody('sphere', p.m, p.r, 0, v, p.dist, 0);
   }
+  resetTimeline();
   snapshot = null; running = false;
   setStatus('太阳系已加载'); refreshList();
   view.scale = 0.9; view.tx = W/2; view.ty = H/2;
@@ -481,6 +542,7 @@ document.getElementById('presetBinary').addEventListener('click', () => {
   const v = Math.sqrt(G*m/(4*d)); // 近似
   addBody('sphere', m, 6, 0, v, -d, 0);
   addBody('sphere', m, 6, 0, -v, d, 0);
+  resetTimeline();
   snapshot = null; running = false;
   setStatus('双星系统已加载'); refreshList();
   view.scale = 1; view.tx = W/2; view.ty = H/2;
@@ -496,9 +558,20 @@ document.getElementById('presetThree').addEventListener('click', () => {
   addBody('sphere', M, 6, vx1, vy1, -0.97000436*k, 0.24308753*k);
   addBody('sphere', M, 6, vx1, vy1, 0.97000436*k, -0.24308753*k);
   addBody('sphere', M, 6, -2*vx1, -2*vy1, 0, 0);
+  resetTimeline();
   snapshot = null; running = false;
   setStatus('三体问题已加载'); refreshList();
   view.scale = 1; view.tx = W/2; view.ty = H/2;
+});
+
+document.getElementById('clearAll').addEventListener('click', () => {
+  running = false;
+  bodies = [];
+  snapshot = null;
+  resetTimeline();
+  closeEdit();
+  refreshList();
+  setStatus('已清空全部天体');
 });
 
 function refreshList(){
@@ -512,11 +585,375 @@ function refreshList(){
     div.onclick = () => openEdit(b);
     const del = document.createElement('button');
     del.textContent = '删除';
-    del.onclick = (e) => { e.stopPropagation(); bodies = bodies.filter(x=>x.id!==b.id); if (selectedBody && selectedBody.id===b.id) closeEdit(); refreshList(); };
+    del.onclick = (e) => { e.stopPropagation(); bodies = bodies.filter(x=>x.id!==b.id); dirty = true; if (selectedBody && selectedBody.id===b.id) closeEdit(); refreshList(); };
     div.appendChild(del);
     el.appendChild(div);
   }
 }
+
+// ===================== 时间轴与平行宇宙分支 =====================
+// 数据模型：树形结构。每个节点 = 一条时间线「从分叉点到结束」的记录；
+// 一条线的可见快照 = 祖先在分叉点之前的快照 + 自身快照（即「根→该节点」路径）。
+// 删除节点 = 删除它派生出的整棵子树。
+const TL_ROW_H = 28;       // 每条时间线占用的行高
+const TL_PAD = 10;         // 时间轴上下留白
+const TL_INDENT = 14;      // 每层分叉的横向错开距离
+const TL_LABEL_W = 76;     // 左侧名称列宽度
+const SNAP_MIN_DT = 0.02;  // 快照最小时间间隔（去重，控制内存）
+
+function touchTimeline(){ tlVer++; }
+
+function captureState(t){
+  return { t, bodies: bodies.map(b => ({ id: b.id, pos: {x:b.pos.x, y:b.pos.y}, vel: {x:b.vel.x, y:b.vel.y} })) };
+}
+
+// 回溯：只恢复 pos/vel，trail 保持原样
+function applyState(st){
+  for (const s of st.bodies){
+    const b = bodies.find(x => x.id === s.id);
+    if (!b) continue;
+    b.pos.x = s.pos.x; b.pos.y = s.pos.y;
+    b.vel.x = s.vel.x; b.vel.y = s.vel.y;
+  }
+}
+
+function newLine(parent, forkT){
+  lineSeq++;
+  return {
+    id: lineSeq,
+    name: parent ? '分支 ' + lineSeq : '主线',
+    parent,
+    children: [],
+    forkT,      // 本条线开始记录的时刻
+    snaps: [],  // [{t, bodies:[{id,pos,vel}]}]
+    color: `hsl(${(lineSeq*67)%360}, 75%, 62%)`,
+  };
+}
+
+// 一条时间线的完整可见快照序列（根→该节点路径）
+function lineSnaps(node){
+  const chain = [];
+  for (let n = node; n; n = n.parent) chain.push(n);
+  chain.reverse();
+  const out = [];
+  for (let i = 0; i < chain.length; i++){
+    const next = chain[i+1];
+    for (const s of chain[i].snaps){
+      if (!next || s.t < next.forkT - 1e-9) out.push(s);
+    }
+  }
+  return out;
+}
+
+function flattenLines(){
+  if (tlCache.ver === tlVer) return tlCache.rows;
+  const rows = [];
+  (function walk(node, depth){
+    if (!node) return;
+    rows.push({ node, depth, snaps: lineSnaps(node) });
+    for (const c of node.children) walk(c, depth + 1);
+  })(timeline.root, 0);
+  tlCache = { ver: tlVer, rows };
+  return rows;
+}
+
+function drawTimeline(){
+  const wrap = document.getElementById('timeline');
+  const rows = flattenLines();
+  const dpr = window.devicePixelRatio || 1;
+  const cw = Math.max(1, wrap.clientWidth);
+  const ch = Math.max(wrap.clientHeight, rows.length * TL_ROW_H + TL_PAD*2);
+  const pw = Math.round(cw*dpr), ph = Math.round(ch*dpr);
+  if (tlc.width !== pw || tlc.height !== ph){
+    tlc.width = pw; tlc.height = ph;
+    tlc.style.width = cw + 'px'; tlc.style.height = ch + 'px';
+  }
+  const g = tlc.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, cw, ch);
+
+  if (!rows.length){
+    g.fillStyle = '#4b4b63';
+    g.font = '12px "Microsoft YaHei", sans-serif';
+    g.fillText('暂无时间线：点击「播放」开始记录', TL_PAD, TL_PAD + 16);
+    tlMetrics = { rows: [], t0: 0, pxPerT: 0, left: TL_LABEL_W };
+    return;
+  }
+
+  // ===== 统一缩放：所有线共用同一「像素↔时间」比例，最长的一条正好铺满宽度 =====
+  let t0 = Infinity, t1 = -Infinity;
+  for (const r of rows){
+    if (!r.snaps.length) continue;
+    t0 = Math.min(t0, r.snaps[0].t);
+    t1 = Math.max(t1, r.snaps[r.snaps.length-1].t);
+  }
+  if (!isFinite(t0)){ t0 = 0; t1 = 1; }
+  const maxDepth = rows.reduce((m, r) => Math.max(m, r.depth), 0);
+  const usable = Math.max(60, cw - TL_LABEL_W - TL_PAD*2 - maxDepth*TL_INDENT);
+  const span = Math.max(1e-6, t1 - t0);
+  const pxPerT = usable / span;
+  const xOf = t => TL_LABEL_W + (t - t0) * pxPerT;
+  tlMetrics = { rows, t0, pxPerT, left: TL_LABEL_W };
+
+  const barH = 8;
+  const rowY = i => TL_PAD + i*TL_ROW_H + TL_ROW_H/2;
+
+  // 分叉连线（先画，避免压住时间线本体）
+  for (let i = 0; i < rows.length; i++){
+    const r = rows[i];
+    if (!r.node.parent || !r.snaps.length) continue;
+    const pi = rows.findIndex(x => x.node === r.node.parent);
+    if (pi < 0) continue;
+    const fx = xOf(r.node.forkT) + rows[pi].depth*TL_INDENT;
+    const py = rowY(pi), cy = rowY(i);
+    g.strokeStyle = r.node.color;
+    g.globalAlpha = 0.45;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(fx, py + barH/2);
+    g.lineTo(fx, cy);
+    g.lineTo(fx + TL_INDENT, cy);
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+
+  // 各条时间线
+  for (let i = 0; i < rows.length; i++){
+    const r = rows[i];
+    const y = rowY(i);
+    const active = r.node === timeline.active;
+    g.fillStyle = active ? '#cfd6ff' : '#5d6478';
+    g.font = '10px "Microsoft YaHei", sans-serif';
+    g.fillText(r.node.name, 8, y + 3);
+    if (!r.snaps.length) continue;
+    const ind = r.depth * TL_INDENT;
+    const x1 = xOf(r.snaps[0].t) + ind;
+    const x2 = xOf(r.snaps[r.snaps.length-1].t) + ind;
+    g.fillStyle = r.node.color;
+    g.globalAlpha = active ? 0.95 : 0.45;
+    g.fillRect(x1, y - barH/2, Math.max(2, x2 - x1), barH);
+    g.globalAlpha = 1;
+    if (active){
+      g.strokeStyle = 'rgba(255,255,255,0.5)';
+      g.lineWidth = 1;
+      g.strokeRect(x1 - 1, y - barH/2 - 1, Math.max(2, x2 - x1) + 2, barH + 2);
+    }
+  }
+
+  // 标尺：随活动时间线移动，可左右拖动回溯、竖向拖到别的线切换活动线
+  const activeIndex = rows.findIndex(r => r.node === timeline.active);
+  if (activeIndex >= 0 && rows[activeIndex].snaps.length){
+    const r = rows[activeIndex];
+    const y = rowY(activeIndex);
+    const x = xOf(timeline.scrubT) + r.depth*TL_INDENT;
+    g.strokeStyle = '#ffd166';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(x, y - TL_ROW_H/2 + 3);
+    g.lineTo(x, y + TL_ROW_H/2 - 3);
+    g.stroke();
+    g.fillStyle = '#ffd166';
+    g.beginPath();
+    g.moveTo(x - 5, y - TL_ROW_H/2 + 3);
+    g.lineTo(x + 5, y - TL_ROW_H/2 + 3);
+    g.lineTo(x, y - TL_ROW_H/2 + 10);
+    g.closePath();
+    g.fill();
+    g.font = '10px "Microsoft YaHei", sans-serif';
+    g.fillText('t=' + timeline.scrubT.toFixed(2), Math.min(x + 8, cw - 44), y - 4);
+  }
+
+  // 活动行变化时滚动到可见位置（不影响用户手动滚动其余行）
+  if (activeIndex !== lastActiveRow){
+    lastActiveRow = activeIndex;
+    if (activeIndex >= 0){
+      const y = rowY(activeIndex);
+      if (y < wrap.scrollTop + 6 || y > wrap.scrollTop + wrap.clientHeight - 6){
+        wrap.scrollTop = Math.max(0, y - wrap.clientHeight/2);
+      }
+    }
+  }
+}
+
+function tlRowIndexAt(clientY){
+  const rect = tlc.getBoundingClientRect();
+  const i = Math.floor((clientY - rect.top - TL_PAD) / TL_ROW_H);
+  return (i >= 0 && i < tlMetrics.rows.length) ? i : -1;
+}
+
+function tlTimeAt(clientX, row){
+  const rect = tlc.getBoundingClientRect();
+  const x = clientX - rect.left;
+  if (!tlMetrics.pxPerT) return tlMetrics.t0;
+  return tlMetrics.t0 + (x - tlMetrics.left - row.depth*TL_INDENT) / tlMetrics.pxPerT;
+}
+
+function scrubTo(row, clientX){
+  const snaps = row.snaps;
+  if (!snaps.length) return;
+  const t = tlTimeAt(clientX, row);
+  let best = snaps[0];
+  for (const s of snaps){
+    if (Math.abs(s.t - t) < Math.abs(best.t - t)) best = s;
+  }
+  timeline.active = row.node;
+  timeline.scrubT = best.t;
+  applyState(best);
+  setStatus('回溯 ' + row.node.name + ' t=' + best.t.toFixed(3));
+}
+
+tlc.addEventListener('mousedown', e => {
+  if (e.button === 2) return;
+  const i = tlRowIndexAt(e.clientY);
+  if (i < 0) return;
+  const row = tlMetrics.rows[i];
+  if (!row.snaps.length) return;
+  if (running){                 // 播放中拖动标尺 → 自动暂停
+    running = false;
+    setStatus('已暂停（拖动标尺回溯）');
+  }
+  scrubbing = true;
+  scrubTo(row, e.clientX);
+});
+
+tlc.addEventListener('mousemove', e => {
+  if (!scrubbing) return;
+  const i = tlRowIndexAt(e.clientY);
+  if (i < 0) return;
+  scrubTo(tlMetrics.rows[i], e.clientX);   // 竖向拖到另一条线即切换活动时间线
+});
+window.addEventListener('mouseup', () => { scrubbing = false; });
+
+tlc.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const i = tlRowIndexAt(e.clientY);
+  if (i < 0) return;
+  showLineMenu(e.clientX, e.clientY, tlMetrics.rows[i].node);
+});
+
+function showLineMenu(x, y, node){
+  hideLineMenu();
+  lineMenuEl = document.createElement('div');
+  lineMenuEl.className = 'ctxMenu';
+  const btn = document.createElement('button');
+  btn.textContent = node.parent ? '删除该分支（含其子分支）' : '删除主时间线（含所有分支）';
+  btn.onclick = () => { deleteLine(node); hideLineMenu(); };
+  lineMenuEl.appendChild(btn);
+  lineMenuEl.style.left = x + 'px';
+  lineMenuEl.style.top = y + 'px';
+  document.body.appendChild(lineMenuEl);
+}
+function hideLineMenu(){
+  if (lineMenuEl){ lineMenuEl.remove(); lineMenuEl = null; }
+}
+document.addEventListener('mousedown', e => {
+  if (lineMenuEl && !lineMenuEl.contains(e.target)) hideLineMenu();
+});
+
+// ===== 子树删除：删除某条线会连带删除由它分叉出的全部子分支 =====
+function deleteLine(node){
+  const removed = new Set();
+  (function collect(n){ removed.add(n); for (const c of n.children) collect(c); })(node);
+  if (node.parent) node.parent.children = node.parent.children.filter(c => c !== node);
+  else timeline.root = null;
+
+  if (timeline.active && removed.has(timeline.active)){
+    running = false;   // 活动线被删 → 暂停，避免继续往别的线里追加当前状态
+    timeline.active = timeline.root;
+    const snaps = timeline.active ? lineSnaps(timeline.active) : [];
+    if (snaps.length){
+      const last = snaps[snaps.length-1];
+      timeline.scrubT = last.t;
+      applyState(last);
+    } else {
+      timeline.scrubT = 0;
+    }
+  }
+  touchTimeline();
+  setStatus('已删除 ' + removed.size + ' 条时间线');
+}
+
+function recordSnapshot(){
+  const node = timeline.active;
+  if (!node) return;
+  const last = node.snaps[node.snaps.length-1];
+  if (last && simTime - last.t < SNAP_MIN_DT) return;
+  node.snaps.push(captureState(simTime));
+  touchTimeline();
+}
+
+// ===== 分叉判定：点「播放」时决定「继续本线」还是「从当前时刻分出新线」 =====
+function beginPlayback(){
+  if (!timeline.root){
+    // 所有时间线都被删光 → 重新生成一条主时间线并继续记录
+    const root = newLine(null, simTime);
+    root.snaps.push(captureState(simTime));
+    timeline.root = root;
+    timeline.active = root;
+    timeline.scrubT = simTime;
+    dirty = false;
+    touchTimeline();
+    return null;
+  }
+  if (!timeline.active) timeline.active = timeline.root;
+
+  const node = timeline.active;
+  const tNow = timeline.scrubT;
+
+  if (dirty){
+    // 改过物理数据（拖拽位置 / 编辑属性 / 增删天体）→ 分叉出新的子时间线，原线记录保留
+    const child = newLine(node, tNow);
+    node.children.push(child);
+    child.snaps.push(captureState(tNow));
+    timeline.active = child;
+    timeline.scrubT = tNow;
+    simTime = tNow;
+    dirty = false;
+    touchTimeline();
+    return child.name;
+  }
+
+  // 未改动物理数据 → 读取历史：截断该时刻之后的记录，在本线上继续延伸
+  node.snaps = node.snaps.filter(s => s.t < tNow - 1e-9);
+  node.snaps.push(captureState(tNow));
+  if (node.parent && tNow < node.forkT - 1e-9) node.forkT = tNow; // 从继承段继续 → 本线起点前移
+  timeline.scrubT = tNow;
+  touchTimeline();
+  return null;
+}
+
+function resetTimeline(){
+  timeline.root = null;
+  timeline.active = null;
+  timeline.scrubT = 0;
+  simTime = 0;
+  dirty = false;
+  lineSeq = 0;
+  lastActiveRow = -1;
+  hideLineMenu();
+  touchTimeline();
+}
+
+// 时间轴区上边缘：拖动调整区域高度
+(function(){
+  const resizer = document.getElementById('tlResizer');
+  const wrap = document.getElementById('timeline');
+  resizer.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const startY = e.clientY, startH = wrap.clientHeight;
+    const onMove = ev => {
+      const h = Math.max(60, Math.min(window.innerHeight*0.7, startH - (ev.clientY - startY)));
+      wrap.style.height = h + 'px';
+      resize();
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+})();
 
 // ===================== 主循环 =====================
 let lastTime = performance.now();
@@ -525,8 +962,12 @@ function loop(now){
   lastTime = now;
   if (running){
     stepPhysics();
+    simTime += DT * speed;      // 模拟时间推进
+    timeline.scrubT = simTime;  // 播放时标尺只能随时间前进
+    recordSnapshot();
   }
   draw();
+  drawTimeline();
   requestAnimationFrame(loop);
 }
 
