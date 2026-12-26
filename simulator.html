@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>天体运动模拟器</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #000; color: #eee; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; }
+  #app { display: flex; height: 100vh; width: 100vw; }
+  #canvasWrap { flex: 1; position: relative; overflow: hidden; }
+  canvas { display: block; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #panel { width: 340px; background: #0d0d1a; border-left: 1px solid #222; padding: 12px; overflow-y: auto; }
+  h2 { font-size: 16px; margin: 10px 0 6px; color: #8af; }
+  .row { margin-bottom: 8px; }
+  label { display: block; font-size: 12px; color: #aaa; margin-bottom: 2px; }
+  input, select, button { width: 100%; padding: 6px 8px; background: #1a1a2e; color: #eee; border: 1px solid #333; border-radius: 4px; font-size: 13px; }
+  button { cursor: pointer; background: #2a2a4e; }
+  button:hover { background: #3a3a6e; }
+  button.primary { background: #2e5c8a; }
+  button.danger { background: #8a2e2e; }
+  .btnrow { display: flex; gap: 6px; }
+  .btnrow button { flex: 1; }
+  #bodyList { max-height: 220px; overflow-y: auto; border: 1px solid #222; border-radius: 4px; padding: 4px; }
+  .bodyItem { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; border-bottom: 1px solid #1a1a2e; font-size: 12px; }
+  .bodyItem span { flex: 1; }
+  .bodyItem button { width: auto; padding: 2px 6px; font-size: 11px; }
+  #status { font-size: 12px; color: #8f8; margin-top: 6px; min-height: 16px; }
+  .hint { font-size: 11px; color: #777; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvasWrap"><canvas id="c"></canvas></div>
+  <div id="panel">
+    <h2>控制</h2>
+    <div class="btnrow">
+      <button id="playBtn" class="primary">播放</button>
+      <button id="pauseBtn">暂停</button>
+      <button id="resetBtn">归位</button>
+    </div>
+    <div class="btnrow" style="margin-top:6px;">
+      <button id="zoomIn">放大</button>
+      <button id="zoomOut">缩小</button>
+      <button id="zoomReset">重置视图</button>
+    </div>
+  <div class="row">
+    <label><input type="checkbox" id="showTrails" checked /> 显示轨迹</label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="showStars" checked /> 显示星点</label>
+  </div>
+
+    <h2>预设模型</h2>
+    <div class="btnrow"><button id="presetSolar">太阳系</button><button id="presetBinary">双星系统</button></div>
+    <div class="btnrow" style="margin-top:6px;"><button id="presetThree">三体问题</button><button id="clearAll">清空全部</button></div>
+
+    <h2>天体列表</h2>
+    <div id="bodyList"></div>
+
+    <h2>创建天体</h2>
+    <div class="row">
+      <label>类型</label>
+      <select id="bType">
+        <option value="point">质点（无体积）</option>
+        <option value="sphere">有体积（球体）</option>
+        <option value="blackhole">黑洞</option>
+      </select>
+    </div>
+    <div class="row"><label>质量</label><input id="bMass" type="number" value="10" step="any" /></div>
+    <div class="row"><label>半径（手动，留空自动）</label><input id="bRadius" type="number" placeholder="自动" step="any" /></div>
+    <div class="row"><label>初速度 vx</label><input id="bVx" type="number" value="0" step="any" /></div>
+    <div class="row"><label>初速度 vy</label><input id="bVy" type="number" value="0" step="any" /></div>
+    <div class="row"><label>位置 x</label><input id="bX" type="number" value="0" step="any" /></div>
+    <div class="row"><label>位置 y</label><input id="bY" type="number" value="0" step="any" /></div>
+    <div class="row"><label>颜色</label><input id="bColor" type="color" value="#4a9eff" /></div>
+    <div class="row"><button id="createBtn" class="primary">创建天体</button></div>
+    <div class="hint">提示：暂停状态下可鼠标拖拽天体改变位置。</div>
+
+    <h2>编辑天体</h2>
+    <div id="editPanel" style="display:none;">
+      <div class="row"><label>选中 #<span id="editId"></span></label></div>
+      <div class="row">
+        <label>类型</label>
+        <select id="eType">
+          <option value="point">质点（无体积）</option>
+          <option value="sphere">有体积（球体）</option>
+          <option value="blackhole">黑洞</option>
+        </select>
+      </div>
+      <div class="row"><label>质量</label><input id="eMass" type="number" step="any" /></div>
+      <div class="row"><label>半径（留空自动）</label><input id="eRadius" type="number" step="any" placeholder="自动" /></div>
+      <div class="row"><label>vx</label><input id="eVx" type="number" step="any" /></div>
+      <div class="row"><label>vy</label><input id="eVy" type="number" step="any" /></div>
+      <div class="row"><label>x</label><input id="eX" type="number" step="any" /></div>
+      <div class="row"><label>y</label><input id="eY" type="number" step="any" /></div>
+      <div class="row"><label>颜色</label><input id="eColor" type="color" /></div>
+      <div class="btnrow"><button id="applyEdit" class="primary">应用修改</button><button id="deleteSelected" class="danger">删除</button></div>
+    </div>
+    <div id="editHint" class="hint">点击一个天体以编辑其属性。</div>
+  </div>
+</div>
+
+<script>
+// ===================== 配置与状态 =====================
+const G = 1.0;              // 引力常数（缩放单位）
+const DT = 0.01;            // 时间步长
+const SUBSTEPS = 4;         // 子步数，提升稳定性
+const SOFTENING = 0.5;      // 软化长度，避免奇点
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W = 0, H = 0;
+let view = { scale: 1, tx: 0, ty: 0 }; // 世界->屏幕: screen = world*scale + offset
+let bodies = [];   // 当前天体
+let snapshot = null; // 播放时的初始状态快照（用于归位）
+let running = false;
+let dragging = null; // {body, offset}
+let isPanning = false;
+let panStart = null;
+let nextId = 1;
+let stars = [];
+
+// 世界坐标 <-> 屏幕坐标
+function w2s(p){ return { x: p.x*view.scale + view.tx, y: p.y*view.scale + view.ty }; }
+function s2w(s){ return { x: (s.x - view.tx)/view.scale, y: (s.y - view.ty)/view.scale }; }
+
+function resize(){
+  const wrap = document.getElementById('canvasWrap');
+  W = wrap.clientWidth; H = wrap.clientHeight;
+  canvas.width = W; canvas.height = H;
+  if (stars.length === 0) genStars();
+}
+window.addEventListener('resize', resize);
+
+function genStars(){
+  stars = [];
+  for (let i=0;i<180;i++){
+    stars.push({ x: Math.random()*W, y: Math.random()*H, r: Math.random()*1.2+0.3, a: Math.random()*0.6+0.2 });
+  }
+}
+
+// ===================== 天体数据结构 =====================
+let trails = {}; // id -> array of {x,y}
+const TRAIL_MAX = 400;
+
+function makeBody(type, mass, radiusManual, vx, vy, x, y, color){
+  const m = Math.max(1e-6, mass);
+  let r;
+  if (radiusManual !== null && radiusManual !== '' && !isNaN(radiusManual)){
+    r = Math.max(1, Number(radiusManual));
+  } else {
+    r = Math.max(2, Math.cbrt(m)*4);
+    if (type === 'blackhole') r = Math.max(4, Math.cbrt(m)*2);
+    if (type === 'point') r = 0;
+  }
+  const c = color || (type === 'blackhole' ? '#000' : `hsl(${(nextId*47)%360}, 70%, 60%)`);
+  return { id: nextId++, type, mass: m, radius: r, pos: {x,y}, vel: {x:vx, y:vy}, color: c, acc: {x:0,y:0}, trail: [] };
+}
+
+// ===================== 物理计算 =====================
+// 计算每个天体受到的总加速度
+function computeAcc(){
+  const n = bodies.length;
+  for (let i=0;i<n;i++){
+    let ax=0, ay=0;
+    for (let j=0;j<n;j++){
+      if (i===j) continue;
+      const dx = bodies[j].pos.x - bodies[i].pos.x;
+      const dy = bodies[j].pos.y - bodies[i].pos.y;
+      const dist2 = dx*dx + dy*dy + SOFTENING*SOFTENING;
+      const invDist = 1 / Math.sqrt(dist2);
+      let factor = G * bodies[j].mass * invDist*invDist*invDist; // G*m/r^3
+      // 黑洞额外引力倍增
+      if (bodies[j].type === 'blackhole') factor *= 1.5;
+      ax += factor*dx;
+      ay += factor*dy;
+    }
+    bodies[i].acc.x = ax;
+    bodies[i].acc.y = ay;
+  }
+}
+
+function stepPhysics(){
+  const dt = DT / SUBSTEPS;
+  for (let s=0;s<SUBSTEPS;s++){
+    computeAcc();
+    for (const b of bodies){
+      b.vel.x += b.acc.x * dt;
+      b.vel.y += b.acc.y * dt;
+      b.pos.x += b.vel.x * dt;
+      b.pos.y += b.vel.y * dt;
+    }
+  }
+  // 记录轨迹（每帧一次）
+  for (const b of bodies){
+    b.trail.push({ x: b.pos.x, y: b.pos.y });
+    if (b.trail.length > TRAIL_MAX) b.trail.shift();
+  }
+}
+
+// ===================== 渲染 =====================
+function draw(){
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0,0,W,H);
+  // 星点
+  if (document.getElementById('showStars').checked){
+    for (const st of stars){
+      ctx.globalAlpha = st.a;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // 轨迹
+  if (document.getElementById('showTrails').checked){
+    for (const b of bodies){
+      if (b.trail.length < 2) continue;
+      ctx.strokeStyle = b.color;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      const p0 = w2s(b.trail[0]);
+      ctx.moveTo(p0.x, p0.y);
+      for (let i=1;i<b.trail.length;i++){
+        const p = w2s(b.trail[i]);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  // 天体
+  for (const b of bodies){
+    const s = w2s(b.pos);
+    if (b.type === 'point'){
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 3, 0, Math.PI*2);
+      ctx.fill();
+    } else if (b.type === 'blackhole'){
+      // 吸积盘
+      const r = b.radius * view.scale;
+      const grad = ctx.createRadialGradient(s.x, s.y, r*0.5, s.x, s.y, r*4);
+      grad.addColorStop(0, 'rgba(255,140,0,0.0)');
+      grad.addColorStop(0.3, 'rgba(255,140,0,0.6)');
+      grad.addColorStop(1, 'rgba(255,140,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r*4, 0, Math.PI*2);
+      ctx.fill();
+      // 黑球
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r, 0, Math.PI*2);
+      ctx.fill();
+      ctx.strokeStyle = '#ff8c00';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      const r = Math.max(1, b.radius * view.scale);
+      const grad = ctx.createRadialGradient(s.x - r*0.3, s.y - r*0.3, r*0.1, s.x, s.y, r);
+      grad.addColorStop(0, lighten(b.color, 40));
+      grad.addColorStop(1, b.color);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    // 速度矢量（暂停时显示）
+    if (!running){
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + b.vel.x*view.scale*5, s.y + b.vel.y*view.scale*5);
+      ctx.stroke();
+    }
+  }
+}
+
+function lighten(hex, amt){
+  if (!hex.startsWith('#') || hex.length !== 7) return hex;
+  const r = Math.min(255, parseInt(hex.slice(1,3),16) + amt);
+  const g = Math.min(255, parseInt(hex.slice(3,5),16) + amt);
+  const b = Math.min(255, parseInt(hex.slice(5,7),16) + amt);
+  return `rgb(${r},${g},${b})`;
+}
+
+let selectedBody = null;
+
+function openEdit(b){
+  selectedBody = b;
+  document.getElementById('editPanel').style.display = 'block';
+  document.getElementById('editHint').style.display = 'none';
+  document.getElementById('editId').textContent = b.id;
+  document.getElementById('eType').value = b.type;
+  document.getElementById('eMass').value = b.mass;
+  document.getElementById('eRadius').value = b.radius > 0 ? b.radius : '';
+  document.getElementById('eColor').value = b.color.startsWith('#') ? b.color : '#4a9eff';
+  document.getElementById('eVx').value = b.vel.x;
+  document.getElementById('eVy').value = b.vel.y;
+  document.getElementById('eX').value = b.pos.x;
+  document.getElementById('eY').value = b.pos.y;
+}
+function closeEdit(){
+  selectedBody = null;
+  document.getElementById('editPanel').style.display = 'none';
+  document.getElementById('editHint').style.display = 'block';
+}
+let spaceDown = false;
+
+canvas.addEventListener('mousedown', e => {
+  if (running) return; // 运行时不可拖拽
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  // 找到点击的天体
+  let hit = null;
+  for (let i = bodies.length-1; i>=0; i--){
+    const b = bodies[i];
+    const s = w2s(b.pos);
+    const r = Math.max(4, b.radius*view.scale);
+    const dx = mx - s.x, dy = my - s.y;
+    if (dx*dx+dy*dy <= r*r + 25){ hit = b; break; }
+  }
+  if (hit){
+    openEdit(hit);
+    dragging = { body: hit, offsetX: (mx - w2s(hit.pos).x), offsetY: (my - w2s(hit.pos).y) };
+    canvas.classList.add('dragging');
+  } else {
+    // 平移
+    isPanning = true;
+    panStart = { x: mx, y: my, tx: view.tx, ty: view.ty };
+    canvas.classList.add('dragging');
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (dragging){
+    const w = s2w({ x: mx - dragging.offsetX, y: my - dragging.offsetY });
+    dragging.body.pos.x = w.x;
+    dragging.body.pos.y = w.y;
+  } else if (isPanning && panStart){
+    view.tx = panStart.tx + (mx - panStart.x);
+    view.ty = panStart.ty + (my - panStart.y);
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  dragging = null; isPanning = false; panStart = null;
+  canvas.classList.remove('dragging');
+});
+canvas.addEventListener('mouseleave', () => {
+  dragging = null; isPanning = false; panStart = null;
+  canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.15 : 1/1.15;
+  const newScale = Math.max(0.1, Math.min(50, view.scale*factor));
+  // 以鼠标为中心缩放
+  view.tx = mx - (mx - view.tx) * (newScale / view.scale);
+  view.ty = my - (my - view.ty) * (newScale / view.scale);
+  view.scale = newScale;
+}, { passive: false });
+
+// ===================== UI 逻辑 =====================
+function setStatus(t){ document.getElementById('status').textContent = '状态：' + t; }
+
+function snapshotState(){
+  return bodies.map(b => ({ id: b.id, pos: {x:b.pos.x, y:b.pos.y}, vel: {x:b.vel.x, y:b.vel.y} }));
+}
+function restoreSnapshot(){
+  if (!snapshot) return;
+  for (const s of snapshot){
+    const b = bodies.find(x=>x.id===s.id);
+    if (b){ b.pos.x = s.pos.x; b.pos.y = s.pos.y; b.vel.x = s.vel.x; b.vel.y = s.vel.y; }
+  }
+}
+
+document.getElementById('playBtn').addEventListener('click', () => {
+  if (running) return;
+  snapshot = snapshotState();
+  running = true;
+  setStatus('运行中');
+});
+document.getElementById('pauseBtn').addEventListener('click', () => {
+  running = false;
+  setStatus('已暂停（可拖拽天体）');
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  running = false;
+  restoreSnapshot();
+  setStatus('已归位到播放前状态');
+});
+
+document.getElementById('zoomIn').addEventListener('click', () => { view.scale = Math.min(50, view.scale*1.3); });
+document.getElementById('zoomOut').addEventListener('click', () => { view.scale = Math.max(0.1, view.scale/1.3); });
+document.getElementById('zoomReset').addEventListener('click', () => { view.scale = 1; view.tx = W/2; view.ty = H/2; });
+
+document.getElementById('createBtn').addEventListener('click', () => {
+  const type = document.getElementById('bType').value;
+  const mass = parseFloat(document.getElementById('bMass').value);
+  const radRaw = document.getElementById('bRadius').value;
+  const radius = radRaw === '' ? null : parseFloat(radRaw);
+  const vx = parseFloat(document.getElementById('bVx').value) || 0;
+  const vy = parseFloat(document.getElementById('bVy').value) || 0;
+  const x = parseFloat(document.getElementById('bX').value) || 0;
+  const y = parseFloat(document.getElementById('bY').value) || 0;
+  bodies.push(makeBody(type, mass, radius, vx, vy, x, y, document.getElementById('bColor').value));
+  refreshList();
+});
+
+document.getElementById('applyEdit').addEventListener('click', () => {
+  if (!selectedBody) return;
+  const b = selectedBody;
+  b.type = document.getElementById('eType').value;
+  b.mass = Math.max(1e-6, parseFloat(document.getElementById('eMass').value) || b.mass);
+  const radRaw = document.getElementById('eRadius').value;
+  if (radRaw === ''){
+    b.radius = b.type === 'point' ? 0 : Math.max(2, Math.cbrt(b.mass)*4);
+    if (b.type === 'blackhole') b.radius = Math.max(4, Math.cbrt(b.mass)*2);
+  } else {
+    b.radius = Math.max(0, parseFloat(radRaw));
+  }
+  b.vel.x = parseFloat(document.getElementById('eVx').value) || 0;
+  b.vel.y = parseFloat(document.getElementById('eVy').value) || 0;
+  b.pos.x = parseFloat(document.getElementById('eX').value) || 0;
+  b.pos.y = parseFloat(document.getElementById('eY').value) || 0;
+  refreshList();
+  setStatus('天体 #' + b.id + ' 已更新');
+});
+document.getElementById('deleteSelected').addEventListener('click', () => {
+  if (!selectedBody) return;
+  bodies = bodies.filter(x => x.id !== selectedBody.id);
+  closeEdit();
+  refreshList();
+  setStatus('天体已删除');
+});
+
+// 预设
+function addBody(type, mass, radius, vx, vy, x, y){
+  bodies.push(makeBody(type, mass, radius, vx, vy, x, y));
+}
+
+document.getElementById('presetSolar').addEventListener('click', () => {
+  bodies = [];
+  addBody('sphere', 1000, 12, 0, 0, 0, 0); // 太阳
+  const planets = [
+    {m:0.05, r:2, dist:40, v:1.5}, // 水星
+    {m:0.1, r:3, dist:70, v:1.1},  // 金星
+    {m:0.1, r:3, dist:100, v:0.95},// 地球
+    {m:0.05, r:2.5, dist:150, v:0.78}, // 火星
+    {m:5, r:8, dist:260, v:0.45},  // 木星
+    {m:4, r:7, dist:380, v:0.33},  // 土星
+  ];
+  for (const p of planets){
+    const v = Math.sqrt(G*1000/p.dist);
+    addBody('sphere', p.m, p.r, 0, v, p.dist, 0);
+  }
+  snapshot = null; running = false;
+  setStatus('太阳系已加载'); refreshList();
+  view.scale = 0.9; view.tx = W/2; view.ty = H/2;
+});
+
+document.getElementById('presetBinary').addEventListener('click', () => {
+  bodies = [];
+  const m = 50; const d = 80;
+  const v = Math.sqrt(G*m/(4*d)); // 近似
+  addBody('sphere', m, 6, 0, v, -d, 0);
+  addBody('sphere', m, 6, 0, -v, d, 0);
+  snapshot = null; running = false;
+  setStatus('双星系统已加载'); refreshList();
+  view.scale = 1; view.tx = W/2; view.ty = H/2;
+});
+
+document.getElementById('presetThree').addEventListener('click', () => {
+  bodies = [];
+  // 经典 figure-8 三体初始条件（等质量、G=1），按 k 等比放大以便观察
+  // 等比缩放：位置×k、速度×k、质量×k³ 时轨迹形状不变
+  const k = 150;
+  const M = k*k*k;
+  const vx1 = 0.466203685*k, vy1 = 0.43236573*k;
+  addBody('sphere', M, 6, vx1, vy1, -0.97000436*k, 0.24308753*k);
+  addBody('sphere', M, 6, vx1, vy1, 0.97000436*k, -0.24308753*k);
+  addBody('sphere', M, 6, -2*vx1, -2*vy1, 0, 0);
+  snapshot = null; running = false;
+  setStatus('三体问题已加载'); refreshList();
+  view.scale = 1; view.tx = W/2; view.ty = H/2;
+});
+
+function refreshList(){
+  const el = document.getElementById('bodyList');
+  el.innerHTML = '';
+  for (const b of bodies){
+    const div = document.createElement('div');
+    div.className = 'bodyItem';
+    div.style.cursor = 'pointer';
+    div.innerHTML = `<span>#${b.id} ${b.type} m=${b.mass.toFixed(2)}</span>`;
+    div.onclick = () => openEdit(b);
+    const del = document.createElement('button');
+    del.textContent = '删除';
+    del.onclick = (e) => { e.stopPropagation(); bodies = bodies.filter(x=>x.id!==b.id); if (selectedBody && selectedBody.id===b.id) closeEdit(); refreshList(); };
+    div.appendChild(del);
+    el.appendChild(div);
+  }
+}
+
+// ===================== 主循环 =====================
+let lastTime = performance.now();
+function loop(now){
+  const dtReal = Math.min(0.05, (now - lastTime)/1000);
+  lastTime = now;
+  if (running){
+    stepPhysics();
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// 初始化
+resize();
+view.tx = W/2; view.ty = H/2;
+genStars();
+document.getElementById('presetSolar').click();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
