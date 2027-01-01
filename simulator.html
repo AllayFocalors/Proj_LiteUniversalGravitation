@@ -37,6 +37,24 @@
   .ctxMenu { position: fixed; z-index: 999; background: #1a1a2e; border: 1px solid #444; border-radius: 4px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,0.7); }
   .ctxMenu button { width: auto; padding: 4px 10px; font-size: 12px; background: #8a2e2e; border: none; border-radius: 3px; }
   .ctxMenu button:hover { background: #a83a3a; }
+  /* 选中天体的浮动编辑小窗 */
+  #editFloat { position: fixed; display: none; width: 250px; padding: 8px 10px; background: #12122a; border: 1px solid #3a3a6a; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.75); z-index: 500; }
+  @keyframes floatIn { from { opacity: 0; transform: scale(0.94) translateY(-4px); } to { opacity: 1; transform: none; } }
+  #editFloat.show { animation: floatIn 0.14s ease-out; }
+  #editFloatHead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #8af; margin-bottom: 6px; cursor: move; user-select: none; }
+  #editFloatHead button { width: auto; padding: 0 6px; background: transparent; border: none; color: #888; font-size: 16px; line-height: 1; }
+  #editFloatHead button:hover { color: #fff; background: transparent; }
+  #editFloat .row { margin-bottom: 6px; }
+  #editFloat label { font-size: 11px; }
+  #editFloat input, #editFloat select { padding: 3px 6px; font-size: 12px; }
+  input[type="range"] { padding: 0; accent-color: #4a9eff; }
+  /* 可拖动的控制浮动面板 */
+  #ctrlFloat { position: fixed; left: 16px; top: 16px; width: 248px; padding: 8px 10px; background: rgba(18,18,42,0.92); border: 1px solid #3a3a6a; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.75); z-index: 450; backdrop-filter: blur(4px); }
+  #ctrlFloatHead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #8af; margin-bottom: 6px; cursor: move; user-select: none; padding-bottom: 4px; border-bottom: 1px solid #26264a; }
+  #ctrlFloat .row { margin-bottom: 6px; }
+  #ctrlFloat label { font-size: 11px; }
+  #ctrlFloat input { padding: 3px 6px; font-size: 12px; }
+  #ctrlFloat button { padding: 5px 6px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -45,26 +63,25 @@
   <div id="canvasWrap"><canvas id="c"></canvas></div>
   <div id="panel">
     <h2>控制</h2>
-    <div class="btnrow">
-      <button id="playBtn" class="primary">播放</button>
-      <button id="pauseBtn">暂停</button>
-      <button id="resetBtn">归位</button>
-    </div>
-    <div class="btnrow" style="margin-top:6px;">
-      <button id="zoomIn">放大</button>
-      <button id="zoomOut">缩小</button>
-      <button id="zoomReset">重置视图</button>
-    </div>
     <div id="status">状态：就绪</div>
-    <div class="row" style="margin-top:6px;">
-      <label>运行倍速（默认 1）</label>
-      <input id="speed" type="number" value="1" min="0.05" max="100" step="0.1" />
-    </div>
   <div class="row">
     <label><input type="checkbox" id="showTrails" checked /> 显示轨迹</label>
   </div>
   <div class="row">
     <label><input type="checkbox" id="showStars" checked /> 显示星点</label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="mode3D" /> 三维立体空间模式（3D）</label>
+  </div>
+  <div class="row" id="hint3D" style="display:none; font-size:11px; color:#8af; line-height:1.4;">
+    3D 操作：中键拖动旋转视角，WSAD 移动镜头，空格/Shift 升降镜头；点击天体后拖动 ±X/±Y/±Z 箭头调整位置。
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="gridSnap" /> 启用网格化定位</label>
+  </div>
+  <div class="row" id="gridUnitRow" style="display:none;">
+    <label>网格单位（0.1–100）</label>
+    <input id="gridUnit" type="number" value="10" min="0.1" max="100" step="any" />
   </div>
 
     <h2>预设模型</h2>
@@ -87,37 +104,69 @@
     <div class="row"><label>半径（手动，留空自动）</label><input id="bRadius" type="number" placeholder="自动" step="any" /></div>
     <div class="row"><label>初速度 vx</label><input id="bVx" type="number" value="0" step="any" /></div>
     <div class="row"><label>初速度 vy</label><input id="bVy" type="number" value="0" step="any" /></div>
+    <div class="row" id="bVzRow" style="display:none;"><label>初速度 vz</label><input id="bVz" type="number" value="0" step="any" /></div>
     <div class="row"><label>位置 x</label><input id="bX" type="number" value="0" step="any" /></div>
     <div class="row"><label>位置 y</label><input id="bY" type="number" value="0" step="any" /></div>
+    <div class="row" id="bZRow" style="display:none;"><label>位置 z</label><input id="bZ" type="number" value="0" step="any" /></div>
     <div class="row"><label>颜色</label><input id="bColor" type="color" value="#4a9eff" /></div>
     <div class="row"><button id="createBtn" class="primary">创建天体</button></div>
-    <div class="hint">提示：暂停状态下可鼠标拖拽天体改变位置。</div>
-
-    <h2>编辑天体</h2>
-    <div id="editPanel" style="display:none;">
-      <div class="row"><label>选中 #<span id="editId"></span></label></div>
-      <div class="row">
-        <label>类型</label>
-        <select id="eType">
-          <option value="point">质点（无体积）</option>
-          <option value="sphere">有体积（球体）</option>
-          <option value="blackhole">黑洞</option>
-        </select>
-      </div>
-      <div class="row"><label>质量</label><input id="eMass" type="number" step="any" /></div>
-      <div class="row"><label>半径（留空自动）</label><input id="eRadius" type="number" step="any" placeholder="自动" /></div>
-      <div class="row"><label>vx</label><input id="eVx" type="number" step="any" /></div>
-      <div class="row"><label>vy</label><input id="eVy" type="number" step="any" /></div>
-      <div class="row"><label>x</label><input id="eX" type="number" step="any" /></div>
-      <div class="row"><label>y</label><input id="eY" type="number" step="any" /></div>
-      <div class="row"><label>颜色</label><input id="eColor" type="color" /></div>
-      <div class="btnrow"><button id="applyEdit" class="primary">应用修改</button><button id="deleteSelected" class="danger">删除</button></div>
-    </div>
-    <div id="editHint" class="hint">点击一个天体以编辑其属性。</div>
+    <div class="hint">提示：暂停状态下可拖拽天体改变位置；点击天体可选中，并在浮动小窗中编辑属性。</div>
   </div>
   </div>
   <div id="tlResizer" title="拖动调整时间轴区高度"></div>
   <div id="timeline"><canvas id="tlc"></canvas></div>
+</div>
+
+<!-- 可拖动的播放与视图控制浮动面板 -->
+<div id="ctrlFloat">
+  <div id="ctrlFloatHead">
+    <span>控制面板（可拖动）</span>
+  </div>
+  <div class="btnrow">
+    <button id="playBtn" class="primary">播放</button>
+    <button id="pauseBtn">暂停</button>
+    <button id="resetBtn">归位</button>
+  </div>
+  <div class="btnrow" style="margin-top:6px;">
+    <button id="zoomIn">放大</button>
+    <button id="zoomOut">缩小</button>
+    <button id="zoomReset">重置视图</button>
+  </div>
+  <div class="row" style="margin-top:6px;">
+    <label>运行倍速（默认 1，任意正数）</label>
+    <input id="speed" type="number" value="1" step="any" />
+  </div>
+  <div class="row" style="margin-bottom:0;">
+    <label>倍速滑杆（0.01x–1000x，对数刻度）</label>
+    <input id="speedSlider" type="range" min="0" max="1000" value="400" step="1" />
+  </div>
+</div>
+
+<!-- 选中天体的浮动编辑小窗（可拖动） -->
+<div id="editFloat">
+  <div id="editFloatHead">
+    <span>天体 #<span id="editId"></span></span>
+    <button id="editClose" title="取消选中">×</button>
+  </div>
+  <div class="row">
+    <label>类型</label>
+    <select id="eType">
+      <option value="point">质点（无体积）</option>
+      <option value="sphere">有体积（球体）</option>
+      <option value="blackhole">黑洞</option>
+    </select>
+  </div>
+  <div class="row"><label>质量</label><input id="eMass" type="number" step="any" /></div>
+  <div class="row"><label>质量滑杆（对数，0.001–1e7）</label><input id="eMassSlider" type="range" min="0" max="1000" step="1" /></div>
+  <div class="row"><label>半径（留空自动）</label><input id="eRadius" type="number" step="any" placeholder="自动" /></div>
+  <div class="row"><label>vx（也可拖拽速度箭头）</label><input id="eVx" type="number" step="any" /></div>
+  <div class="row"><label>vy</label><input id="eVy" type="number" step="any" /></div>
+  <div class="row" id="eVzRow" style="display:none;"><label>vz</label><input id="eVz" type="number" step="any" /></div>
+  <div class="row"><label>x</label><input id="eX" type="number" step="any" /></div>
+  <div class="row"><label>y</label><input id="eY" type="number" step="any" /></div>
+  <div class="row" id="eZRow" style="display:none;"><label>z</label><input id="eZ" type="number" step="any" /></div>
+  <div class="row"><label>颜色</label><input id="eColor" type="color" /></div>
+  <div class="btnrow"><button id="applyEdit" class="primary">应用修改</button><button id="deleteSelected" class="danger">删除</button></div>
 </div>
 
 <script>
@@ -127,6 +176,7 @@ const DT = 0.01;            // 时间步长（1 倍速下每帧推进的时间�
 const SUBSTEPS = 4;         // 子步数，提升稳定性
 const SUB_DT = DT / SUBSTEPS; // 单个子步的最大时间间隔
 const SOFTENING = 0.5;      // 软化长度，避免奇点
+const VEL_VEC_SCALE = 5;    // 速度矢量绘制比例：屏幕长度 = 速度 × 视图缩放 × 该系数
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 
@@ -136,17 +186,70 @@ let bodies = [];   // 当前天体
 let snapshot = null; // 播放时的初始状态快照（用于归位）
 let running = false;
 let dragging = null; // {body, offset}
+let velDrag = null;  // 正在拖拽速度矢量 {body}
 let isPanning = false;
 let panStart = null;
 let nextId = 1;
 let stars = [];
 let speed = 1;      // 运行倍速
+let gridSnapOn = false; // 网格化定位开关（默认禁用）
+let gridUnit = 10;      // 网格单位（步长）
+
+// ===== 三维立体空间模式状态 =====
+let is3D = false;
+const cam3D = { pos: { x: 0, y: 180, z: 460 }, yaw: 0, pitch: -0.36, fov: 620, moveSpeed: 260 };
+const keysDown = new Set();
+let camRotateDrag = null; // { x, y, yaw, pitch }
+let axisDrag = null;      // { body, axis: 'x'|'y'|'z', startMx, startMy, startVal, dirX, dirY, pxPerUnit }
+
+// 相机基向量（右手系，Y 向上）：forward, right, up
+function getCamBasis(){
+  const cp = Math.cos(cam3D.pitch), sp = Math.sin(cam3D.pitch);
+  const cy = Math.cos(cam3D.yaw), sy = Math.sin(cam3D.yaw);
+  const fwd = { x: sy * cp, y: sp, z: -cy * cp };
+  const right = { x: cy, y: 0, z: sy };
+  const up = {
+    x: right.y * fwd.z - right.z * fwd.y,
+    y: right.z * fwd.x - right.x * fwd.z,
+    z: right.x * fwd.y - right.y * fwd.x,
+  };
+  return { fwd, right, up };
+}
+
+function project3D(p){
+  const { fwd, right, up } = getCamBasis();
+  const dx = p.x - cam3D.pos.x;
+  const dy = (p.y || 0) - cam3D.pos.y;
+  const dz = (p.z || 0) - cam3D.pos.z;
+  const cz = dx * fwd.x + dy * fwd.y + dz * fwd.z;
+  const cx = dx * right.x + dy * right.y + dz * right.z;
+  const cy = dx * up.x + dy * up.y + dz * up.z;
+  const scale = cz > 1 ? cam3D.fov / cz : 0;
+  return { x: W / 2 + cx * scale, y: H / 2 - cy * scale, depth: cz, visible: cz > 1, scale };
+}
+
+function resetCam3D(){
+  cam3D.pos.x = 0; cam3D.pos.y = 180; cam3D.pos.z = 460;
+  cam3D.yaw = 0; cam3D.pitch = -0.36;
+}
+
+function updateCam3D(dtReal){
+  if (!is3D) return;
+  const { fwd, right } = getCamBasis();
+  const step = cam3D.moveSpeed * dtReal;
+  if (keysDown.has('w')){ cam3D.pos.x += fwd.x * step; cam3D.pos.y += fwd.y * step; cam3D.pos.z += fwd.z * step; }
+  if (keysDown.has('s')){ cam3D.pos.x -= fwd.x * step; cam3D.pos.y -= fwd.y * step; cam3D.pos.z -= fwd.z * step; }
+  if (keysDown.has('d')){ cam3D.pos.x += right.x * step; cam3D.pos.y += right.y * step; cam3D.pos.z += right.z * step; }
+  if (keysDown.has('a')){ cam3D.pos.x -= right.x * step; cam3D.pos.y -= right.y * step; cam3D.pos.z -= right.z * step; }
+  if (keysDown.has('space')) cam3D.pos.y += step;
+  if (keysDown.has('shift')) cam3D.pos.y -= step;
+}
 
 // ===== 时间轴 / 平行宇宙分支状态 =====
 const tlc = document.getElementById('tlc');
 const timeline = { root: null, active: null, scrubT: 0 }; // 时间线树的根（主时间线）与当前活动线
 let simTime = 0;     // 模拟时间：每帧按 DT × 倍速 累加
-let dirty = false;   // 本次暂停期间是否改动过物理数据（分叉判定依据）
+let dirty = false;   // 本次暂停期间是否改动过物理数据（仅作状态显示；分叉判定改为直接比对快照）
 let lineSeq = 0;     // 时间线编号
 let scrubbing = false;
 let tlMetrics = { rows: [], t0: 0, pxPerT: 0, left: 6 };
@@ -156,8 +259,18 @@ let tlVer = 0;
 let lastActiveRow = -1;
 
 // 世界坐标 <-> 屏幕坐标
-function w2s(p){ return { x: p.x*view.scale + view.tx, y: p.y*view.scale + view.ty }; }
+function w2s(p){
+  if (is3D) return project3D(p);
+  return { x: p.x*view.scale + view.tx, y: p.y*view.scale + view.ty, depth: 1, visible: true, scale: view.scale };
+}
 function s2w(s){ return { x: (s.x - view.tx)/view.scale, y: (s.y - view.ty)/view.scale }; }
+
+// 网格吸附：以网格单位为步长四舍五入到最近的网格交点；未启用时原值返回。
+// 只影响鼠标拖动时的落点，不影响播放中的物理演化。
+function snapGrid(v){
+  if (!gridSnapOn) return v;
+  return Number((Math.round(v / gridUnit) * gridUnit).toFixed(6));
+}
 
 function resize(){
   const wrap = document.getElementById('canvasWrap');
@@ -176,42 +289,126 @@ function genStars(){
 
 // ===================== 天体数据结构 =====================
 
-function makeBody(type, mass, radiusManual, vx, vy, x, y, color){
+// 史瓦西半径：r_s = 2GM/c²。模拟中取 G = 1、光速 c = C_SIM（模拟单位），
+// 因此黑洞的事件视界半径只由质量决定，引力作用范围与质量严格对应。
+const C_SIM = 10;
+function schwarzschildRadius(m){ return 2 * G * m / (C_SIM * C_SIM); }
+function schwarzschildMass(r){ return r * C_SIM * C_SIM / (2 * G); }
+function fmtBHVal(v){ return Number(v.toPrecision(6)); }
+
+function makeBody(type, mass, radiusManual, vx, vy, x, y, color, z = 0, vz = 0){
   const m = Math.max(1e-6, mass);
   let r;
-  if (radiusManual !== null && radiusManual !== '' && !isNaN(radiusManual)){
+  if (type === 'blackhole'){
+    r = schwarzschildRadius(m);          // 黑洞半径固定为史瓦西半径，忽略手动半径
+  } else if (radiusManual !== null && radiusManual !== '' && !isNaN(radiusManual)){
     r = Math.max(1, Number(radiusManual));
   } else {
     r = Math.max(2, Math.cbrt(m)*4);
-    if (type === 'blackhole') r = Math.max(4, Math.cbrt(m)*2);
     if (type === 'point') r = 0;
   }
   const c = color || (type === 'blackhole' ? '#000' : `hsl(${(nextId*47)%360}, 70%, 60%)`);
-  return { id: nextId++, type, mass: m, radius: r, pos: {x,y}, vel: {x:vx, y:vy}, color: c, acc: {x:0,y:0}, trail: [] };
+  return {
+    id: nextId++, type, mass: m, radius: r, color: c,
+    pos: {x, y, z}, vel: {x:vx, y:vy, z:vz}, acc: {x:0, y:0, z:0}, trail: [],
+    prevX: x, prevY: y, prevZ: z,             // 上一步位置（用于视界穿越判定）
+    swallowed: false, swallowedBy: null,      // 被吞噬状态（保留原始属性）
+    home: { pos: {x, y, z}, vel: {x:vx, y:vy, z:vz} }, // 本次播放前的初始状态（用于吞噬后恢复）
+  };
 }
 
 // ===================== 物理计算 =====================
-// 计算每个天体受到的总加速度
+// 计算每个天体受到的总加速度（跳过已吞噬天体）
 function computeAcc(){
   const n = bodies.length;
   for (let i=0;i<n;i++){
-    let ax=0, ay=0;
+    const bi = bodies[i];
+    if (bi.swallowed){ bi.acc.x = 0; bi.acc.y = 0; bi.acc.z = 0; continue; }
+    let ax=0, ay=0, az=0;
     for (let j=0;j<n;j++){
       if (i===j) continue;
-      const dx = bodies[j].pos.x - bodies[i].pos.x;
-      const dy = bodies[j].pos.y - bodies[i].pos.y;
-      const dist2 = dx*dx + dy*dy + SOFTENING*SOFTENING;
+      const bj = bodies[j];
+      if (bj.swallowed) continue;
+      const dx = bj.pos.x - bi.pos.x;
+      const dy = bj.pos.y - bi.pos.y;
+      const dz = is3D ? ((bj.pos.z || 0) - (bi.pos.z || 0)) : 0;
+      // 黑洞不做引力软化：近距离由事件视界吞噬处理，避免“靠近后被软化弹开”
+      const isBH = bj.type === 'blackhole';
+      const dist2 = dx*dx + dy*dy + dz*dz + (isBH ? 0 : SOFTENING*SOFTENING);
+      if (dist2 <= 0) continue;
       const invDist = 1 / Math.sqrt(dist2);
-      let factor = G * bodies[j].mass * invDist*invDist*invDist; // G*m/r^3
-      // 黑洞额外引力倍增
-      if (bodies[j].type === 'blackhole') factor *= 1.5;
+      const factor = G * bj.mass * invDist*invDist*invDist; // G*m/r^3
       ax += factor*dx;
       ay += factor*dy;
+      az += factor*dz;
     }
-    bodies[i].acc.x = ax;
-    bodies[i].acc.y = ay;
+    bi.acc.x = ax;
+    bi.acc.y = ay;
+    bi.acc.z = az;
   }
 }
+
+function distToSegment3D(px, py, pz, x1, y1, z1, x2, y2, z2){
+  const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+  const l2 = dx*dx + dy*dy + dz*dz;
+  if (l2 === 0) return Math.hypot(px - x1, py - y1, pz - z1);
+  const t = Math.max(0, Math.min(1, ((px - x1)*dx + (py - y1)*dy + (pz - z1)*dz) / l2));
+  return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy), pz - (z1 + t*dz));
+}
+
+// 事件视界吞噬：天体中心进入黑洞史瓦西半径内（含本步穿越）即被完全吞噬
+function captureByBlackHoles(){
+  for (const b of bodies){
+    if (b.swallowed || b.type === 'blackhole') continue;
+    for (const bh of bodies){
+      if (bh.type !== 'blackhole' || bh.swallowed) continue;
+      const d = is3D
+        ? distToSegment3D(bh.pos.x, bh.pos.y, bh.pos.z || 0, b.prevX, b.prevY, b.prevZ || 0, b.pos.x, b.pos.y, b.pos.z || 0)
+        : distToSegment(bh.pos.x, bh.pos.y, b.prevX, b.prevY, b.pos.x, b.pos.y);
+      if (d <= bh.radius){
+        swallowBody(b, bh);
+        break;
+      }
+    }
+  }
+}
+
+function swallowBody(b, bh){
+  b.swallowed = true;
+  b.swallowedBy = bh.id;
+  if (selectedBody === b) closeEdit();  // 被吞噬后不再显示选中框与编辑小窗
+  refreshList();
+  setStatus('天体 #' + b.id + ' 已被黑洞 #' + bh.id + ' 吞噬');
+}
+
+// 恢复被吞噬天体（保留的属性不变，回到指定初始状态）
+function reviveSwallowed(useHome){
+  let n = 0;
+  for (const b of bodies){
+    if (!b.swallowed) continue;
+    b.swallowed = false;
+    b.swallowedBy = null;
+    if (useHome && b.home){
+      b.pos.x = b.home.pos.x; b.pos.y = b.home.pos.y; b.pos.z = b.home.pos.z || 0;
+      b.vel.x = b.home.vel.x; b.vel.y = b.home.vel.y; b.vel.z = b.home.vel.z || 0;
+      b.prevX = b.pos.x; b.prevY = b.pos.y; b.prevZ = b.pos.z;
+    }
+    n++;
+  }
+  return n;
+}
+
+// 记录“本次播放前的初始状态”，供吞噬后的恢复使用
+function updateHomeStates(){
+  for (const b of bodies){
+    if (b.swallowed) continue;
+    b.home = {
+      pos: {x:b.pos.x, y:b.pos.y, z:b.pos.z || 0},
+      vel: {x:b.vel.x, y:b.vel.y, z:b.vel.z || 0}
+    };
+  }
+}
+
 
 function stepPhysics(){
   // 按倍速决定子步数：每个子步不超过 SUB_DT，高倍速下仍保持同样精度
@@ -221,21 +418,126 @@ function stepPhysics(){
   for (let s=0;s<sub;s++){
     computeAcc();
     for (const b of bodies){
+      if (b.swallowed) continue;
+      b.prevX = b.pos.x; b.prevY = b.pos.y; b.prevZ = b.pos.z || 0;   // 记录本步起点，用于视界穿越判定
       b.vel.x += b.acc.x * dt;
       b.vel.y += b.acc.y * dt;
       b.pos.x += b.vel.x * dt;
       b.pos.y += b.vel.y * dt;
-    }
-  }
-  // 记录轨迹（每帧一次，未勾选“显示轨迹”时不记录）
-  // 只有移动超过约半个屏幕像素才记点，避免静止天体堆积重复点
-  if (document.getElementById('showTrails').checked){
-    for (const b of bodies){
-      const last = b.trail[b.trail.length-1];
-      if (!last || Math.hypot(b.pos.x-last.x, b.pos.y-last.y)*view.scale >= 0.5){
-        b.trail.push({ x: b.pos.x, y: b.pos.y });
+      if (is3D){
+        b.vel.z = (b.vel.z || 0) + (b.acc.z || 0) * dt;
+        b.pos.z = (b.pos.z || 0) + b.vel.z * dt;
       }
     }
+    captureByBlackHoles(); // 每个子步都判定一次，保证视界边界精度
+  }
+  // 记录轨迹（每帧一次，与历史快照完全独立；复选框只控制显隐）
+  // 只有移动超过约半个屏幕像素才记点，避免静止天体堆积重复点
+  for (const b of bodies){
+    if (b.swallowed) continue;
+    const last = b.trail[b.trail.length-1];
+    const dist = last ? Math.hypot(b.pos.x - last.x, b.pos.y - last.y, (b.pos.z || 0) - (last.z || 0)) : Infinity;
+    if (!last || dist * (is3D ? 1 : view.scale) >= 0.5){
+      b.trail.push({ x: b.pos.x, y: b.pos.y, z: b.pos.z || 0 });
+    }
+  }
+}
+
+// ===== 3D 坐标轴箭头拖拽手柄（选中天体的 ±X / ±Y / ±Z） =====
+const AXIS_GIZMO_LEN = 62; // 屏幕像素参考长度
+const AXIS_DEFS = [
+  { axis: 'x', sign:  1, vec: {x: 1, y: 0, z: 0}, color: '#ff5555', label: '+X' },
+  { axis: 'x', sign: -1, vec: {x:-1, y: 0, z: 0}, color: '#aa3333', label: '-X' },
+  { axis: 'y', sign:  1, vec: {x: 0, y: 1, z: 0}, color: '#55ff55', label: '+Y' },
+  { axis: 'y', sign: -1, vec: {x: 0, y:-1, z: 0}, color: '#33aa33', label: '-Y' },
+  { axis: 'z', sign:  1, vec: {x: 0, y: 0, z: 1}, color: '#5599ff', label: '+Z' },
+  { axis: 'z', sign: -1, vec: {x: 0, y: 0, z:-1}, color: '#3366aa', label: '-Z' },
+];
+
+function getAxisGizmoHandles(b){
+  if (!is3D || !b || b.swallowed) return [];
+  const o = w2s(b.pos);
+  if (!o.visible) return [];
+  const worldLen = o.scale > 1e-4 ? Math.max(8, AXIS_GIZMO_LEN / o.scale) : 40;
+  const handles = [];
+  for (const def of AXIS_DEFS){
+    const tipWorld = {
+      x: b.pos.x + def.vec.x * worldLen,
+      y: b.pos.y + def.vec.y * worldLen,
+      z: (b.pos.z || 0) + def.vec.z * worldLen,
+    };
+    const t = w2s(tipWorld);
+    if (!t.visible) continue;
+    const dx = t.x - o.x, dy = t.y - o.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 6) continue;
+    handles.push({ ...def, ox: o.x, oy: o.y, tx: t.x, ty: t.y, dirX: dx/len, dirY: dy/len, worldLen, pxLen: len });
+  }
+  return handles;
+}
+
+function hitAxisGizmo(mx, my){
+  if (!is3D || !selectedBody) return null;
+  const handles = getAxisGizmoHandles(selectedBody);
+  let best = null, bestD = 12;
+  for (const h of handles){
+    const dTip = Math.hypot(mx - h.tx, my - h.ty);
+    const dSeg = distToSegment(mx, my, h.ox, h.oy, h.tx, h.ty);
+    const d = Math.min(dTip, dSeg);
+    if (d < bestD){ bestD = d; best = h; }
+  }
+  return best;
+}
+
+function draw3DGrid(){
+  const size = 400, step = 80;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(100,120,180,0.18)';
+  for (let i = -size; i <= size; i += step){
+    const a1 = w2s({x: i, y: 0, z: -size}), b1 = w2s({x: i, y: 0, z: size});
+    if (a1.visible && b1.visible){ ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.stroke(); }
+    const a2 = w2s({x: -size, y: 0, z: i}), b2 = w2s({x: size, y: 0, z: i});
+    if (a2.visible && b2.visible){ ctx.beginPath(); ctx.moveTo(a2.x, a2.y); ctx.lineTo(b2.x, b2.y); ctx.stroke(); }
+  }
+  // 原点三轴
+  const o = w2s({x:0,y:0,z:0});
+  if (!o.visible) return;
+  const axes = [
+    { to: {x:120,y:0,z:0}, c: 'rgba(255,90,90,0.5)' },
+    { to: {x:0,y:120,z:0}, c: 'rgba(90,255,90,0.5)' },
+    { to: {x:0,y:0,z:120}, c: 'rgba(90,150,255,0.5)' },
+  ];
+  for (const ax of axes){
+    const p = w2s(ax.to);
+    if (!p.visible) continue;
+    ctx.strokeStyle = ax.c;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+  }
+}
+
+function drawAxisGizmo(b){
+  const handles = getAxisGizmoHandles(b);
+  for (const h of handles){
+    const active = axisDrag && axisDrag.axis === h.axis && axisDrag.sign === h.sign;
+    ctx.strokeStyle = active ? '#fff' : h.color;
+    ctx.fillStyle = active ? '#fff' : h.color;
+    ctx.lineWidth = active ? 3 : 2;
+    ctx.beginPath();
+    ctx.moveTo(h.ox, h.oy);
+    ctx.lineTo(h.tx, h.ty);
+    ctx.stroke();
+    // 箭头三角形
+    const angle = Math.atan2(h.ty - h.oy, h.tx - h.ox);
+    const al = 8;
+    ctx.beginPath();
+    ctx.moveTo(h.tx, h.ty);
+    ctx.lineTo(h.tx - al * Math.cos(angle - 0.45), h.ty - al * Math.sin(angle - 0.45));
+    ctx.lineTo(h.tx - al * Math.cos(angle + 0.45), h.ty - al * Math.sin(angle + 0.45));
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = '11px "Segoe UI", sans-serif';
+    ctx.fillText(h.label, h.tx + h.dirX * 8 - 7, h.ty + h.dirY * 8 + 4);
   }
 }
 
@@ -254,35 +556,45 @@ function draw(){
     }
     ctx.globalAlpha = 1;
   }
+  // 3D 参考网格
+  if (is3D) draw3DGrid();
   // 轨迹
   if (document.getElementById('showTrails').checked){
     for (const b of bodies){
+      if (b.swallowed) continue;   // 被吞噬天体不参与渲染
       if (b.trail.length < 2) continue;
       ctx.strokeStyle = b.color;
       ctx.globalAlpha = 0.6;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      const p0 = w2s(b.trail[0]);
-      ctx.moveTo(p0.x, p0.y);
-      for (let i=1;i<b.trail.length;i++){
+      let started = false;
+      for (let i=0;i<b.trail.length;i++){
         const p = w2s(b.trail[i]);
-        ctx.lineTo(p.x, p.y);
+        if (!p.visible){ started = false; continue; }
+        if (!started){ ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
       }
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
   }
-  // 天体
-  for (const b of bodies){
-    const s = w2s(b.pos);
+  // 天体（3D 模式下按深度由远及近排序）
+  const drawList = bodies
+    .filter(b => !b.swallowed)
+    .map(b => ({ b, s: w2s(b.pos) }))
+    .filter(item => item.s.visible);
+  if (is3D) drawList.sort((a, b) => b.s.depth - a.s.depth);
+
+  for (const { b, s } of drawList){
+    const sc = s.scale;
     if (b.type === 'point'){
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.arc(s.x, s.y, 3, 0, Math.PI*2);
       ctx.fill();
     } else if (b.type === 'blackhole'){
-      // 吸积盘
-      const r = b.radius * view.scale;
+      // 吸积盘（以史瓦西半径为基准）
+      const r = Math.max(1.5, b.radius * sc);
       const grad = ctx.createRadialGradient(s.x, s.y, r*0.5, s.x, s.y, r*4);
       grad.addColorStop(0, 'rgba(255,140,0,0.0)');
       grad.addColorStop(0.3, 'rgba(255,140,0,0.6)');
@@ -291,7 +603,7 @@ function draw(){
       ctx.beginPath();
       ctx.arc(s.x, s.y, r*4, 0, Math.PI*2);
       ctx.fill();
-      // 黑球
+      // 事件视界（史瓦西半径边界）
       ctx.fillStyle = '#000';
       ctx.beginPath();
       ctx.arc(s.x, s.y, r, 0, Math.PI*2);
@@ -300,7 +612,7 @@ function draw(){
       ctx.lineWidth = 1.5;
       ctx.stroke();
     } else {
-      const r = Math.max(1, b.radius * view.scale);
+      const r = Math.max(1, b.radius * sc);
       const grad = ctx.createRadialGradient(s.x - r*0.3, s.y - r*0.3, r*0.1, s.x, s.y, r);
       grad.addColorStop(0, lighten(b.color, 40));
       grad.addColorStop(1, b.color);
@@ -309,20 +621,53 @@ function draw(){
       ctx.arc(s.x, s.y, r, 0, Math.PI*2);
       ctx.fill();
     }
-    // 速度矢量（暂停时显示）
-    if (!running){
-      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-      ctx.lineWidth = 1;
+    // 速度矢量：暂停时全部显示；选中天体的矢量高亮并带可拖拽端点
+    const sel = (b === selectedBody);
+    if (!running || sel){
+      const tipP = w2s({
+        x: b.pos.x + b.vel.x * VEL_VEC_SCALE,
+        y: b.pos.y + b.vel.y * VEL_VEC_SCALE,
+        z: (b.pos.z || 0) + (is3D ? (b.vel.z || 0) * VEL_VEC_SCALE : 0),
+      });
+      if (tipP.visible){
+        ctx.strokeStyle = sel ? 'rgba(120,255,220,0.95)' : 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = sel ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(tipP.x, tipP.y);
+        ctx.stroke();
+        if (sel && !is3D){
+          ctx.fillStyle = '#8fe';
+          ctx.beginPath();
+          ctx.arc(tipP.x, tipP.y, 5, 0, Math.PI*2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  // 选中标识：选中天体周围的虚线圆环，持续显示直到取消选中
+  if (selectedBody && !selectedBody.swallowed && bodies.includes(selectedBody)){
+    const s = w2s(selectedBody.pos);
+    if (s.visible){
+      const r = Math.max(12, selectedBody.radius*s.scale) + 8;
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#66c2ff';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(s.x, s.y);
-      ctx.lineTo(s.x + b.vel.x*view.scale*5, s.y + b.vel.y*view.scale*5);
+      ctx.arc(s.x, s.y, r, 0, Math.PI*2);
       ctx.stroke();
+      ctx.restore();
+      if (is3D) drawAxisGizmo(selectedBody);
     }
   }
 }
 
 function lighten(hex, amt){
-  if (!hex.startsWith('#') || hex.length !== 7) return hex;
+  if (!hex || !hex.startsWith('#') || hex.length !== 7) return hex || '#888';
   const r = Math.min(255, parseInt(hex.slice(1,3),16) + amt);
   const g = Math.min(255, parseInt(hex.slice(3,5),16) + amt);
   const b = Math.min(255, parseInt(hex.slice(5,7),16) + amt);
@@ -330,51 +675,246 @@ function lighten(hex, amt){
 }
 
 let selectedBody = null;
+let floatFollow = true;   // 小窗是否跟随选中天体（用户手动拖动小窗后取消跟随）
+let floatAnchor = null;   // 上次定位时选中天体的屏幕坐标
+const editFloatEl = document.getElementById('editFloat');
 
-function openEdit(b){
+let spaceDown = false;
+
+// ===== 浮动编辑小窗 =====
+// 质量滑杆：对数刻度 0.001–1e7（滑杆位置 0–1000），与数字输入框双向同步
+const MASS_SLIDER_MIN = 0.001, MASS_SLIDER_MAX = 1e7;
+function massToSlider(m){
+  const r = Math.log(m / MASS_SLIDER_MIN) / Math.log(MASS_SLIDER_MAX / MASS_SLIDER_MIN);
+  return Math.round(Math.max(0, Math.min(1, r)) * 1000);
+}
+function sliderToMass(p){
+  return Number((MASS_SLIDER_MIN * Math.pow(MASS_SLIDER_MAX / MASS_SLIDER_MIN, p / 1000)).toPrecision(4));
+}
+
+// 只同步实时拖拽会变动的字段，避免覆盖用户正在输入的其它参数
+function syncFloatFields(b){
+  document.getElementById('eVx').value = Number(b.vel.x.toFixed(4));
+  document.getElementById('eVy').value = Number(b.vel.y.toFixed(4));
+  document.getElementById('eVz').value = Number((b.vel.z || 0).toFixed(4));
+  document.getElementById('eX').value = Number(b.pos.x.toFixed(4));
+  document.getElementById('eY').value = Number(b.pos.y.toFixed(4));
+  document.getElementById('eZ').value = Number((b.pos.z || 0).toFixed(4));
+}
+
+// 默认贴着鼠标弹出；四个候选位置里挑第一个不遮挡选中天体的
+function placeFloat(b, clientX, clientY){
+  const el = document.getElementById('editFloat');
+  const w = el.offsetWidth || 250, h = el.offsetHeight || 240;
+  const s = w2s(b.pos);
+  const rad = Math.max(14, b.radius*view.scale) + 14;
+  const ax = (typeof clientX === 'number') ? clientX : s.x + rad;
+  const ay = (typeof clientY === 'number') ? clientY : s.y + rad;
+  const gap = 16;
+  const cands = [
+    { x: ax + gap, y: ay + gap },          // 右下
+    { x: ax - w - gap, y: ay + gap },      // 左下
+    { x: ax + gap, y: ay - h - gap },      // 右上
+    { x: ax - w - gap, y: ay - h - gap },  // 左上
+  ];
+  const bx1 = s.x - rad, bx2 = s.x + rad, by1 = s.y - rad, by2 = s.y + rad;
+  let chosen = null;
+  for (const c of cands){
+    const x = Math.max(8, Math.min(window.innerWidth - w - 8, c.x));
+    const y = Math.max(8, Math.min(window.innerHeight - h - 8, c.y));
+    const overlap = !(x + w < bx1 || x > bx2 || y + h < by1 || y > by2);
+    if (!overlap){ chosen = { x, y }; break; }
+  }
+  if (!chosen){
+    chosen = {
+      x: Math.max(8, Math.min(window.innerWidth - w - 8, cands[0].x)),
+      y: Math.max(8, Math.min(window.innerHeight - h - 8, cands[0].y)),
+    };
+  }
+  el.style.left = chosen.x + 'px';
+  el.style.top = chosen.y + 'px';
+}
+
+function openEdit(b, clientX, clientY){
   selectedBody = b;
-  document.getElementById('editPanel').style.display = 'block';
-  document.getElementById('editHint').style.display = 'none';
   document.getElementById('editId').textContent = b.id;
   document.getElementById('eType').value = b.type;
-  document.getElementById('eMass').value = b.mass;
-  document.getElementById('eRadius').value = b.radius > 0 ? b.radius : '';
-  document.getElementById('eColor').value = b.color.startsWith('#') ? b.color : '#4a9eff';
-  document.getElementById('eVx').value = b.vel.x;
-  document.getElementById('eVy').value = b.vel.y;
-  document.getElementById('eX').value = b.pos.x;
-  document.getElementById('eY').value = b.pos.y;
+  document.getElementById('eMass').value = b.type === 'blackhole' ? fmtBHVal(b.mass) : b.mass;
+  document.getElementById('eMassSlider').value = massToSlider(b.mass);
+  document.getElementById('eRadius').value = b.type === 'blackhole'
+    ? fmtBHVal(schwarzschildRadius(b.mass))
+    : (b.radius > 0 ? b.radius : '');
+  const colorInput = document.getElementById('eColor');
+  const colorShown = b.color.startsWith('#') ? b.color : '#4a9eff';
+  colorInput.value = colorShown;
+  colorInput.dataset.orig = colorShown; // 记录打开小窗时显示的颜色
+  syncFloatFields(b);
+  floatFollow = true;                   // 每次打开都恢复“跟随天体”定位
+  editFloatEl.style.display = 'block';
+  placeFloat(b, clientX, clientY);
+  floatAnchor = { x: w2s(b.pos).x, y: w2s(b.pos).y };
+  // 弹出动画（移除后强制重排再加回来，保证每次都能播放）
+  editFloatEl.classList.remove('show');
+  void editFloatEl.offsetWidth;
+  editFloatEl.classList.add('show');
+  setStatus('已选中天体 #' + b.id + '（可拖拽速度箭头改速度）');
 }
 function closeEdit(){
   selectedBody = null;
-  document.getElementById('editPanel').style.display = 'none';
-  document.getElementById('editHint').style.display = 'block';
+  floatAnchor = null;
+  editFloatEl.style.display = 'none';
+  editFloatEl.classList.remove('show');
 }
-let spaceDown = false;
+
+// 小窗可自由拖动（拖标题栏）
+(function(){
+  const el = document.getElementById('editFloat');
+  const head = document.getElementById('editFloatHead');
+  head.addEventListener('mousedown', e => {
+    if (e.target.id === 'editClose') return;
+    e.preventDefault();
+    floatFollow = false;   // 手动拖动小窗后不再自动跟随天体
+    const startX = e.clientX, startY = e.clientY;
+    const baseX = parseFloat(el.style.left) || 0;
+    const baseY = parseFloat(el.style.top) || 0;
+    const onMove = ev => {
+      const x = Math.max(0, Math.min(window.innerWidth - el.offsetWidth, baseX + ev.clientX - startX));
+      const y = Math.max(0, Math.min(window.innerHeight - el.offsetHeight, baseY + ev.clientY - startY));
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+  document.getElementById('editClose').addEventListener('click', closeEdit);
+})();
+
+// 可拖动的控制浮动面板（拖标题栏，可移动到屏幕任意位置）
+(function(){
+  const el = document.getElementById('ctrlFloat');
+  const head = document.getElementById('ctrlFloatHead');
+  head.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const startX = e.clientX, startY = e.clientY;
+    const rect = el.getBoundingClientRect();
+    const baseX = rect.left, baseY = rect.top;
+    const onMove = ev => {
+      const x = Math.max(0, Math.min(window.innerWidth - el.offsetWidth, baseX + ev.clientX - startX));
+      const y = Math.max(0, Math.min(window.innerHeight - el.offsetHeight, baseY + ev.clientY - startY));
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+})();
+
+// ===== 速度矢量命中检测：端点或箭头线上任意位置 =====
+function distToSegment(px, py, x1, y1, x2, y2){
+  const dx = x2 - x1, dy = y2 - y1;
+  const l2 = dx*dx + dy*dy;
+  if (l2 === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1)*dx + (py - y1)*dy) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy));
+}
+function velHandleHit(mx, my){
+  if (!selectedBody) return false;
+  const s = w2s(selectedBody.pos);
+  const tipX = s.x + selectedBody.vel.x*view.scale*VEL_VEC_SCALE;
+  const tipY = s.y + selectedBody.vel.y*view.scale*VEL_VEC_SCALE;
+  // 矢量过短时端点与天体中心重合，不参与命中（避免和拖拽天体冲突）
+  if (Math.hypot(tipX - s.x, tipY - s.y) < 10) return false;
+  if (Math.hypot(mx - tipX, my - tipY) <= 12) return true;
+  return distToSegment(mx, my, s.x, s.y, tipX, tipY) <= 6;
+}
+
+function endVelDrag(){
+  if (!velDrag) return;
+  const b = velDrag.body;
+  dirty = true;   // 速度已改动
+  setStatus('速度已更新：vx=' + b.vel.x.toFixed(3) + '，vy=' + b.vel.y.toFixed(3));
+  velDrag = null;
+}
+
+canvas.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
 
 canvas.addEventListener('mousedown', e => {
-  if (running) return; // 运行时不可拖拽
   const rect = canvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
-  // 找到点击的天体
+
+  // 0) 3D 模式下：鼠标中键按下拖动 → 旋转视角
+  if (is3D && e.button === 1){
+    e.preventDefault();
+    camRotateDrag = { x: e.clientX, y: e.clientY, yaw: cam3D.yaw, pitch: cam3D.pitch };
+    canvas.classList.add('dragging');
+    return;
+  }
+
+  // 0.5) 3D 模式下：点击选中天体的 ±X/±Y/±Z 箭头 → 沿该轴拖动位置
+  if (is3D && !running && selectedBody){
+    const h = hitAxisGizmo(mx, my);
+    if (h){
+      axisDrag = {
+        body: selectedBody,
+        axis: h.axis,
+        sign: h.sign,
+        startMx: mx,
+        startMy: my,
+        startVal: selectedBody.pos[h.axis] || 0,
+        dirX: h.dirX,
+        dirY: h.dirY,
+        pxPerUnit: h.pxLen / h.worldLen,
+      };
+      canvas.classList.add('dragging');
+      setStatus('沿 ' + h.label + ' 轴拖动天体 #' + selectedBody.id);
+      return;
+    }
+  }
+
+  // 1) 优先：拖拽选中天体的速度矢量箭头（仅暂停时、2D 模式）
+  if (!is3D && !running && selectedBody && velHandleHit(mx, my)){
+    velDrag = { body: selectedBody };
+    canvas.classList.add('dragging');
+    setStatus('拖拽速度矢量：方向=速度方向，长度=速率');
+    return;
+  }
+
+  // 2) 点击天体 → 立即选中并弹出浮动小窗（运行中先暂停，便于编辑）
   let hit = null;
   for (let i = bodies.length-1; i>=0; i--){
     const b = bodies[i];
+    if (b.swallowed) continue;   // 已吞噬天体不可点击
     const s = w2s(b.pos);
-    const r = Math.max(4, b.radius*view.scale);
+    if (!s.visible) continue;
+    const r = Math.max(4, b.radius*s.scale);
     const dx = mx - s.x, dy = my - s.y;
     if (dx*dx+dy*dy <= r*r + 25){ hit = b; break; }
   }
   if (hit){
-    openEdit(hit);
-    dragging = { body: hit, offsetX: (mx - w2s(hit.pos).x), offsetY: (my - w2s(hit.pos).y) };
+    if (running) pauseNow();
+    openEdit(hit, e.clientX, e.clientY);
+    if (!is3D){
+      dragging = { body: hit, offsetX: (mx - w2s(hit.pos).x), offsetY: (my - w2s(hit.pos).y) };
+    }
     canvas.classList.add('dragging');
   } else {
-    // 平移
-    isPanning = true;
-    panStart = { x: mx, y: my, tx: view.tx, ty: view.ty };
-    canvas.classList.add('dragging');
+    // 3) 点击空白 → 取消选中；2D 模式下进入平移（播放中也允许移动视角）
+    closeEdit();
+    if (!is3D){
+      isPanning = true;
+      panStart = { x: mx, y: my, tx: view.tx, ty: view.ty };
+      canvas.classList.add('dragging');
+    }
   }
 });
 
@@ -382,11 +922,34 @@ canvas.addEventListener('mousemove', e => {
   const rect = canvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
-  if (dragging){
+  if (camRotateDrag){
+    const dx = e.clientX - camRotateDrag.x;
+    const dy = e.clientY - camRotateDrag.y;
+    cam3D.yaw = camRotateDrag.yaw + dx * 0.006;
+    cam3D.pitch = Math.max(-1.45, Math.min(1.45, camRotateDrag.pitch - dy * 0.006));
+  } else if (axisDrag){
+    const dScreen = (mx - axisDrag.startMx) * axisDrag.dirX + (my - axisDrag.startMy) * axisDrag.dirY;
+    const deltaWorld = axisDrag.sign * (dScreen / Math.max(1e-4, axisDrag.pxPerUnit));
+    axisDrag.body.pos[axisDrag.axis] = snapGrid(axisDrag.startVal + deltaWorld);
+    dirty = true;
+    if (selectedBody === axisDrag.body) syncFloatFields(axisDrag.body);
+  } else if (velDrag){
+    // 实时预览：箭头端点位置换算成速度，并同步小窗输入框
+    const w = s2w({ x: mx, y: my });
+    const b = velDrag.body;
+    // 启用网格化定位时，箭头端点吸附到网格交点，再由端点反算速度
+    const tipX = snapGrid(w.x), tipY = snapGrid(w.y);
+    b.vel.x = (tipX - b.pos.x) / VEL_VEC_SCALE;
+    b.vel.y = (tipY - b.pos.y) / VEL_VEC_SCALE;
+    syncFloatFields(b);
+    setStatus('速度预览 vx=' + b.vel.x.toFixed(2) + '，vy=' + b.vel.y.toFixed(2));
+  } else if (dragging){
     const w = s2w({ x: mx - dragging.offsetX, y: my - dragging.offsetY });
-    dragging.body.pos.x = w.x;
-    dragging.body.pos.y = w.y;
+    // 启用网格化定位时，天体落点吸附到网格交点
+    dragging.body.pos.x = snapGrid(w.x);
+    dragging.body.pos.y = snapGrid(w.y);
     dirty = true;   // 暂停期间拖拽改动了物理数据 → 下次播放将分叉
+    if (selectedBody === dragging.body) syncFloatFields(dragging.body);
   } else if (isPanning && panStart){
     view.tx = panStart.tx + (mx - panStart.x);
     view.ty = panStart.ty + (my - panStart.y);
@@ -394,16 +957,46 @@ canvas.addEventListener('mousemove', e => {
 });
 
 canvas.addEventListener('mouseup', () => {
+  endVelDrag();
+  camRotateDrag = null; axisDrag = null;
   dragging = null; isPanning = false; panStart = null;
   canvas.classList.remove('dragging');
 });
 canvas.addEventListener('mouseleave', () => {
+  endVelDrag();
+  camRotateDrag = null; axisDrag = null;
   dragging = null; isPanning = false; panStart = null;
   canvas.classList.remove('dragging');
 });
 
+window.addEventListener('keydown', e => {
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  const k = e.key.toLowerCase();
+  if (k === 'w' || k === 'a' || k === 's' || k === 'd') keysDown.add(k);
+  if (e.code === 'Space'){
+    if (is3D) e.preventDefault();
+    keysDown.add('space');
+  }
+  if (e.key === 'Shift') keysDown.add('shift');
+});
+window.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  keysDown.delete(k);
+  if (e.code === 'Space') keysDown.delete('space');
+  if (e.key === 'Shift') keysDown.delete('shift');
+});
+
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  if (is3D){
+    const { fwd } = getCamBasis();
+    const step = (e.deltaY < 0 ? 1 : -1) * 40;
+    cam3D.pos.x += fwd.x * step;
+    cam3D.pos.y += fwd.y * step;
+    cam3D.pos.z += fwd.z * step;
+    return;
+  }
   const rect = canvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
@@ -415,93 +1008,332 @@ canvas.addEventListener('wheel', e => {
   view.scale = newScale;
 }, { passive: false });
 
+// 双击画布：在该位置创建一个新天体（开启网格化定位时吸附到网格交点），
+// 立即选中并弹出浮动编辑小窗
+canvas.addEventListener('dblclick', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+
+  // 双击已有天体时只做选中，避免在原地叠出一个新天体
+  for (let i = bodies.length-1; i>=0; i--){
+    const b = bodies[i];
+    if (b.swallowed) continue;
+    const s = w2s(b.pos);
+    const r = Math.max(4, b.radius*view.scale);
+    if ((mx - s.x)*(mx - s.x) + (my - s.y)*(my - s.y) <= r*r + 25){
+      if (running) pauseNow();
+      openEdit(b, e.clientX, e.clientY);
+      return;
+    }
+  }
+
+  if (running) pauseNow();
+  const w = s2w({ x: mx, y: my });
+  const type = document.getElementById('bType').value;
+  const mass = parseFloat(document.getElementById('bMass').value) || 10;
+  const radRaw = document.getElementById('bRadius').value;
+  const radius = radRaw === '' ? null : parseFloat(radRaw);
+  const nb = makeBody(type, mass, radius, 0, 0,
+    snapGrid(w.x), snapGrid(w.y), document.getElementById('bColor').value);
+  bodies.push(nb);
+  dirty = true;
+  refreshList();
+  openEdit(nb, e.clientX, e.clientY);
+  setStatus('已创建天体 #' + nb.id + '（双击位置）');
+});
+
+// 点击浮动小窗之外的区域时关闭小窗（画布内的点击由画布自身逻辑处理）
+document.addEventListener('mousedown', e => {
+  if (editFloatEl.style.display === 'none') return;
+  if (editFloatEl.contains(e.target)) return;
+  if (canvas.contains(e.target)) return;
+  closeEdit();
+});
+
 // ===================== UI 逻辑 =====================
 function setStatus(t){ document.getElementById('status').textContent = '状态：' + t; }
 
 function snapshotState(){
-  return bodies.map(b => ({ id: b.id, pos: {x:b.pos.x, y:b.pos.y}, vel: {x:b.vel.x, y:b.vel.y} }));
+  return bodies.map(b => ({
+    id: b.id,
+    pos: {x:b.pos.x, y:b.pos.y, z:b.pos.z || 0},
+    vel: {x:b.vel.x, y:b.vel.y, z:b.vel.z || 0}
+  }));
 }
 function restoreSnapshot(){
   if (!snapshot) return;
   for (const s of snapshot){
     const b = bodies.find(x=>x.id===s.id);
-    if (b){ b.pos.x = s.pos.x; b.pos.y = s.pos.y; b.vel.x = s.vel.x; b.vel.y = s.vel.y; }
+    if (b){
+      b.pos.x = s.pos.x; b.pos.y = s.pos.y; b.pos.z = s.pos.z || 0;
+      b.vel.x = s.vel.x; b.vel.y = s.vel.y; b.vel.z = s.vel.z || 0;
+      b.prevX = s.pos.x; b.prevY = s.pos.y; b.prevZ = s.pos.z || 0;
+    }
+  }
+}
+
+// 暂停瞬间：把此刻状态补进当前活动线（不受快照去重间隔限制），
+// 这样「暂停 → 继续播放」时状态与历史一致，不会被误判为分叉。
+function pauseNow(){
+  if (!running) return;
+  running = false;
+  if (timeline.active){
+    timeline.scrubT = simTime;
+    recordSnapshot(true);
   }
 }
 
 document.getElementById('playBtn').addEventListener('click', () => {
   if (running) return;
   snapshot = snapshotState();
-  const forked = beginPlayback();
+  const res = beginPlayback();
   running = true;
-  setStatus(forked
-    ? '已从当前时刻分叉出 ' + forked + '，运行中（' + speed + 'x）'
-    : '运行中（' + speed + 'x）');
+  const label = res && res.name ? '「' + res.name + '」' : '';
+  const revived = res && res.revived ? '已恢复 ' + res.revived + ' 个被吞噬天体，' : '';
+  if (res && res.revived) refreshList();
+  setStatus(revived + (res && res.forked
+    ? '物理状态已改变，从当前时刻分叉出' + label + '，运行中（' + fmtSpeed(speed) + 'x）'
+    : '继续记录' + label + '，运行中（' + fmtSpeed(speed) + 'x）'));
 });
 document.getElementById('pauseBtn').addEventListener('click', () => {
-  running = false;
-  setStatus('已暂停（' + speed + 'x，可拖拽天体）');
+  pauseNow();
+  setStatus('已暂停（' + fmtSpeed(speed) + 'x，可拖拽天体）');
 });
 document.getElementById('resetBtn').addEventListener('click', () => {
   running = false;
-  restoreSnapshot();
-  setStatus('已归位到播放前状态');
+  restoreSnapshot();      // 回到本次播放前的位置/速度
+  const n = reviveSwallowed(false); // 被吞噬天体随之重新出现
+  if (n) refreshList();
+  setStatus('已归位到播放前状态' + (n ? '（恢复 ' + n + ' 个被吞噬天体）' : ''));
 });
 
-// 取消勾选“显示轨迹”时擦除已有轨迹
+// “显示轨迹”复选框只控制是否绘制轨迹，不清除、不停止记录（回溯时轨迹保持不变）
 document.getElementById('showTrails').addEventListener('change', e => {
-  if (!e.target.checked){
-    for (const b of bodies) b.trail = [];
-    setStatus('轨迹已擦除');
+  setStatus(e.target.checked ? '显示轨迹' : '轨迹已隐藏（记录保留）');
+});
+
+// ===== 2D / 3D 模式切换 =====
+document.getElementById('mode3D').addEventListener('change', e => {
+  is3D = e.target.checked;
+  const disp = is3D ? 'block' : 'none';
+  document.getElementById('hint3D').style.display = disp;
+  document.getElementById('bVzRow').style.display = disp;
+  document.getElementById('bZRow').style.display = disp;
+  document.getElementById('eVzRow').style.display = disp;
+  document.getElementById('eZRow').style.display = disp;
+  if (is3D){
+    resetCam3D();
+    setStatus('已切换到三维模式（中键拖动旋转，WSAD 移动镜头）');
+  } else {
+    axisDrag = null;
+    camRotateDrag = null;
+    setStatus('已切换到二维模式');
   }
 });
 
-// 运行倍速
-document.getElementById('speed').addEventListener('input', e => {
+// ===== 网格化定位开关：勾选后显示网格单位输入框，取消勾选立即关闭吸附 =====
+document.getElementById('gridSnap').addEventListener('change', e => {
+  gridSnapOn = e.target.checked;
+  document.getElementById('gridUnitRow').style.display = gridSnapOn ? 'block' : 'none';
+  setStatus(gridSnapOn ? '网格化定位已启用：网格单位 ' + gridUnit : '网格化定位已关闭（自由定位）');
+});
+
+// 网格单位输入：实时校验 0.1–100，非法输入不生效（保留上一次合法值）
+const gridUnitInput = document.getElementById('gridUnit');
+gridUnitInput.addEventListener('input', () => {
+  const v = parseFloat(gridUnitInput.value);
+  const ok = !isNaN(v) && v >= 0.1 && v <= 100;
+  gridUnitInput.style.borderColor = ok ? '' : '#a33';
+  if (ok){
+    gridUnit = v;
+    if (gridSnapOn) setStatus('网格单位 ' + gridUnit);
+  } else if (gridSnapOn){
+    setStatus('网格单位需为 0.1–100 之间的数值');
+  }
+});
+
+// ===== 运行倍速：数字输入（任意正数）+ 对数滑杆（0.01x–1000x） =====
+const SPEED_SLIDER_MIN = 0.01, SPEED_SLIDER_MAX = 1000, SPEED_SLIDER_STEPS = 1000;
+const speedInput = document.getElementById('speed');
+const speedSlider = document.getElementById('speedSlider');
+// 滑杆位置 0..1000 ↔ 倍速：对数刻度，0.01x 在 0、1000x 在 1000
+const sliderToSpeed = p => SPEED_SLIDER_MIN * Math.pow(SPEED_SLIDER_MAX / SPEED_SLIDER_MIN, p / SPEED_SLIDER_STEPS);
+const speedToSlider = s => {
+  const r = Math.log(s / SPEED_SLIDER_MIN) / Math.log(SPEED_SLIDER_MAX / SPEED_SLIDER_MIN);
+  return Math.round(Math.max(0, Math.min(1, r)) * SPEED_SLIDER_STEPS);
+};
+const fmtSpeed = s => String(Number(s >= 100 ? s.toFixed(0) : s.toPrecision(3)));
+
+speedInput.addEventListener('input', e => {
   const v = parseFloat(e.target.value);
-  speed = (isNaN(v) || v <= 0) ? 1 : Math.min(100, v);
-  setStatus('倍速 ' + speed + 'x');
+  if (!isFinite(v) || v <= 0) return;   // 只接受正数，其余不生效
+  speed = v;
+  speedSlider.value = speedToSlider(v); // 超出滑杆范围时自动贴到两端
+  setStatus('倍速 ' + fmtSpeed(v) + 'x');
+});
+
+speedSlider.addEventListener('input', e => {
+  const s = Number(sliderToSpeed(Number(e.target.value)).toPrecision(3));
+  speed = s;
+  speedInput.value = s;                 // 反向同步数字输入框
+  setStatus('倍速 ' + fmtSpeed(s) + 'x');
 });
 
 document.getElementById('zoomIn').addEventListener('click', () => { view.scale = Math.min(50, view.scale*1.3); });
 document.getElementById('zoomOut').addEventListener('click', () => { view.scale = Math.max(0.1, view.scale/1.3); });
-document.getElementById('zoomReset').addEventListener('click', () => { view.scale = 1; view.tx = W/2; view.ty = H/2; });
+document.getElementById('zoomReset').addEventListener('click', () => {
+  view.scale = 1; view.tx = W/2; view.ty = H/2;
+  if (is3D) resetCam3D();
+});
+
+// ===== 黑洞质量 ↔ 史瓦西半径双向自动填充（创建面板） =====
+const bTypeInput = document.getElementById('bType');
+const bMassInput = document.getElementById('bMass');
+const bRadiusInput = document.getElementById('bRadius');
+let syncingBHCreate = false;
+function syncCreateBlackHole(source){
+  if (syncingBHCreate) return;
+  const isBH = bTypeInput.value === 'blackhole';
+  bRadiusInput.placeholder = isBH ? '自动（史瓦西半径）' : '自动';
+  if (!isBH) return;
+  syncingBHCreate = true;
+  if (source === 'radius'){
+    const r = parseFloat(bRadiusInput.value);
+    if (isFinite(r) && r > 0) bMassInput.value = fmtBHVal(schwarzschildMass(r));
+  } else {
+    const m = parseFloat(bMassInput.value);
+    if (isFinite(m) && m > 0) bRadiusInput.value = fmtBHVal(schwarzschildRadius(m));
+  }
+  syncingBHCreate = false;
+}
+bTypeInput.addEventListener('change', () => syncCreateBlackHole('type'));
+bMassInput.addEventListener('input', () => syncCreateBlackHole('mass'));
+bRadiusInput.addEventListener('input', () => syncCreateBlackHole('radius'));
 
 document.getElementById('createBtn').addEventListener('click', () => {
+  if (running){ setStatus('运行中无法创建天体，请先暂停'); return; }
   const type = document.getElementById('bType').value;
   const mass = parseFloat(document.getElementById('bMass').value);
   const radRaw = document.getElementById('bRadius').value;
   const radius = radRaw === '' ? null : parseFloat(radRaw);
   const vx = parseFloat(document.getElementById('bVx').value) || 0;
   const vy = parseFloat(document.getElementById('bVy').value) || 0;
+  const vz = parseFloat(document.getElementById('bVz').value) || 0;
   const x = parseFloat(document.getElementById('bX').value) || 0;
   const y = parseFloat(document.getElementById('bY').value) || 0;
-  bodies.push(makeBody(type, mass, radius, vx, vy, x, y, document.getElementById('bColor').value));
+  const z = parseFloat(document.getElementById('bZ').value) || 0;
+  bodies.push(makeBody(type, mass, radius, vx, vy, x, y, document.getElementById('bColor').value, z, vz));
   dirty = true;
   refreshList();
 });
 
-document.getElementById('applyEdit').addEventListener('click', () => {
-  if (!selectedBody) return;
+// 把小窗表单读入选中天体（按钮提交与实时预览共用）
+function applyEditValues(){
   const b = selectedBody;
+  if (!b) return false;
+  const colorInput = document.getElementById('eColor');
+  // 预设天体的颜色是 hsl(...)，面板只能显示 #rrggbb；没改颜色时不要覆盖原色
+  if (colorInput.value && colorInput.value !== colorInput.dataset.orig) b.color = colorInput.value;
   b.type = document.getElementById('eType').value;
-  b.mass = Math.max(1e-6, parseFloat(document.getElementById('eMass').value) || b.mass);
-  const radRaw = document.getElementById('eRadius').value;
-  if (radRaw === ''){
-    b.radius = b.type === 'point' ? 0 : Math.max(2, Math.cbrt(b.mass)*4);
-    if (b.type === 'blackhole') b.radius = Math.max(4, Math.cbrt(b.mass)*2);
+  const mv = parseFloat(document.getElementById('eMass').value);
+  if (isFinite(mv) && mv > 0) b.mass = Math.max(1e-6, mv);
+  if (b.type === 'blackhole'){
+    b.radius = schwarzschildRadius(b.mass);   // 黑洞半径严格由质量决定（史瓦西半径）
   } else {
-    b.radius = Math.max(0, parseFloat(radRaw));
+    const radRaw = document.getElementById('eRadius').value;
+    if (radRaw === ''){
+      b.radius = b.type === 'point' ? 0 : Math.max(2, Math.cbrt(b.mass)*4);
+    } else {
+      const rv = parseFloat(radRaw);
+      if (isFinite(rv)) b.radius = Math.max(0, rv);
+    }
   }
-  b.vel.x = parseFloat(document.getElementById('eVx').value) || 0;
-  b.vel.y = parseFloat(document.getElementById('eVy').value) || 0;
-  b.pos.x = parseFloat(document.getElementById('eX').value) || 0;
-  b.pos.y = parseFloat(document.getElementById('eY').value) || 0;
+  // 空值/半截输入（如 “-”）不生效，避免实时预览把参数清成 0
+  const vx = parseFloat(document.getElementById('eVx').value);
+  const vy = parseFloat(document.getElementById('eVy').value);
+  const vz = parseFloat(document.getElementById('eVz').value);
+  const ex = parseFloat(document.getElementById('eX').value);
+  const ey = parseFloat(document.getElementById('eY').value);
+  const ez = parseFloat(document.getElementById('eZ').value);
+  if (isFinite(vx)) b.vel.x = vx;
+  if (isFinite(vy)) b.vel.y = vy;
+  if (isFinite(vz)) b.vel.z = vz;
+  if (isFinite(ex)) b.pos.x = ex;
+  if (isFinite(ey)) b.pos.y = ey;
+  if (isFinite(ez)) b.pos.z = ez;
+  return true;
+}
+
+// 实时预览：任何字段一变就立即作用到天体并重绘
+let syncingBHEdit = false;
+const eTypeInput = document.getElementById('eType');
+const eRadiusInput = document.getElementById('eRadius');
+const eMassInput = document.getElementById('eMass');
+const eMassSlider = document.getElementById('eMassSlider');
+
+function syncEditBlackHole(source){
+  if (syncingBHEdit) return;
+  const isBH = eTypeInput.value === 'blackhole';
+  eRadiusInput.placeholder = isBH ? '自动（史瓦西半径）' : '自动';
+  if (!isBH) return;
+  syncingBHEdit = true;
+  if (source === 'radius'){
+    const r = parseFloat(eRadiusInput.value);
+    if (isFinite(r) && r > 0){
+      const m = fmtBHVal(schwarzschildMass(r));
+      eMassInput.value = m;
+      eMassSlider.value = massToSlider(m);
+    }
+  } else {
+    const m = parseFloat(eMassInput.value);
+    if (isFinite(m) && m > 0){
+      eRadiusInput.value = fmtBHVal(schwarzschildRadius(m));
+    }
+  }
+  syncingBHEdit = false;
+}
+
+function onFloatInput(){
+  if (!selectedBody || running) return;
+  if (!applyEditValues()) return;
+  dirty = true;
+  floatAnchor = null;   // 位置可能变了，下一帧重新贴合天体
+  refreshList();
+}
+
+eTypeInput.addEventListener('change', () => { syncEditBlackHole('type'); onFloatInput(); });
+eMassInput.addEventListener('input', () => {
+  const m = parseFloat(eMassInput.value);
+  if (isFinite(m) && m > 0) eMassSlider.value = massToSlider(m);
+  syncEditBlackHole('mass');
+  onFloatInput();
+});
+eRadiusInput.addEventListener('input', () => { syncEditBlackHole('radius'); onFloatInput(); });
+
+['eVx','eVy','eVz','eX','eY','eZ','eColor'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', onFloatInput);
+  el.addEventListener('change', onFloatInput);
+});
+
+// 质量滑杆 ↔ 数字输入框双向同步（对数刻度）
+eMassSlider.addEventListener('input', e => {
+  const m = sliderToMass(Number(e.target.value));
+  eMassInput.value = m;
+  syncEditBlackHole('mass');
+  onFloatInput();
+});
+
+document.getElementById('applyEdit').addEventListener('click', () => {
+  if (running){ setStatus('运行中无法编辑天体，请先暂停'); return; }
+  if (!selectedBody) return;
+  if (!applyEditValues()) return;
   dirty = true;
   refreshList();
-  setStatus('天体 #' + b.id + ' 已更新');
+  setStatus('天体 #' + selectedBody.id + ' 已更新');
 });
 document.getElementById('deleteSelected').addEventListener('click', () => {
+  if (running){ setStatus('运行中无法删除天体，请先暂停'); return; }
   if (!selectedBody) return;
   bodies = bodies.filter(x => x.id !== selectedBody.id);
   dirty = true;
@@ -581,19 +1413,30 @@ function refreshList(){
     const div = document.createElement('div');
     div.className = 'bodyItem';
     div.style.cursor = 'pointer';
-    div.innerHTML = `<span>#${b.id} ${b.type} m=${b.mass.toFixed(2)}</span>`;
-    div.onclick = () => openEdit(b);
+    div.innerHTML = `<span>#${b.id} ${b.type} m=${b.mass.toFixed(2)}${b.swallowed ? '（已吞噬）' : ''}</span>`;
+    div.onclick = () => {
+      if (running){ setStatus('运行中无法编辑天体，请先暂停'); return; }
+      if (b.swallowed){ setStatus('天体 #' + b.id + ' 已被黑洞吞噬（归位或重新播放可恢复）'); return; }
+      openEdit(b);
+    };
     const del = document.createElement('button');
     del.textContent = '删除';
-    del.onclick = (e) => { e.stopPropagation(); bodies = bodies.filter(x=>x.id!==b.id); dirty = true; if (selectedBody && selectedBody.id===b.id) closeEdit(); refreshList(); };
+    del.onclick = (e) => {
+      e.stopPropagation();
+      if (running){ setStatus('运行中无法删除天体，请先暂停'); return; }
+      bodies = bodies.filter(x=>x.id!==b.id); dirty = true;
+      if (selectedBody && selectedBody.id===b.id) closeEdit();
+      refreshList();
+    };
     div.appendChild(del);
     el.appendChild(div);
   }
 }
 
 // ===================== 时间轴与平行宇宙分支 =====================
-// 数据模型：树形结构。每个节点 = 一条时间线「从分叉点到结束」的记录；
-// 一条线的可见快照 = 祖先在分叉点之前的快照 + 自身快照（即「根→该节点」路径）。
+// 数据模型：树形结构。每个节点 = 一条时间线。节点保存 forkT（相对父线开始偏离的时刻）、
+// base（分叉时从父线复制下来的、forkT 之前的历史快照）与 snaps（自己记录的历史）。
+// 分叉后父线再被截断/继续记录都不影响子线已继承的历史。
 // 删除节点 = 删除它派生出的整棵子树。
 const TL_ROW_H = 28;       // 每条时间线占用的行高
 const TL_PAD = 10;         // 时间轴上下留白
@@ -604,45 +1447,75 @@ const SNAP_MIN_DT = 0.02;  // 快照最小时间间隔（去重，控制内存�
 function touchTimeline(){ tlVer++; }
 
 function captureState(t){
-  return { t, bodies: bodies.map(b => ({ id: b.id, pos: {x:b.pos.x, y:b.pos.y}, vel: {x:b.vel.x, y:b.vel.y} })) };
+  // type/mass 一并记录：回溯只还原位置和速度，但分叉判定要比较质量、类型、数量是否变化
+  // sw 记录是否已被黑洞吞噬，回溯时据此恢复可见性
+  // base 与 snaps 共享同一批快照对象（分叉时只复制引用，不深拷贝）。
+  return { t, bodies: bodies.map(b => ({
+    id: b.id, type: b.type, mass: b.mass, sw: b.swallowed ? 1 : 0,
+    pos: {x:b.pos.x, y:b.pos.y, z:b.pos.z || 0},
+    vel: {x:b.vel.x, y:b.vel.y, z:b.vel.z || 0}
+  })) };
 }
 
-// 回溯：只恢复 pos/vel，trail 保持原样
+// 当前物理状态是否与某个历史快照一致（位置、速度、质量、类型、天体数量）
+function samePhysicalState(snapBodies){
+  if (snapBodies.length !== bodies.length) return false;
+  const EPS = 1e-9;
+  const map = new Map(snapBodies.map(s => [s.id, s]));
+  for (const b of bodies){
+    const s = map.get(b.id);
+    if (!s) return false;
+    if (s.type !== undefined && s.type !== b.type) return false;
+    if (s.mass !== undefined && Math.abs(s.mass - b.mass) > EPS) return false;
+    if (Math.abs(s.pos.x - b.pos.x) > EPS || Math.abs(s.pos.y - b.pos.y) > EPS || Math.abs((s.pos.z || 0) - (b.pos.z || 0)) > EPS) return false;
+    if (Math.abs(s.vel.x - b.vel.x) > EPS || Math.abs(s.vel.y - b.vel.y) > EPS || Math.abs((s.vel.z || 0) - (b.vel.z || 0)) > EPS) return false;
+  }
+  return true;
+}
+
+// 按时间找最接近的快照
+function nearestSnap(snaps, t){
+  let best = null, bd = Infinity;
+  for (const s of snaps){
+    const d = Math.abs(s.t - t);
+    if (d < bd){ bd = d; best = s; }
+  }
+  return best;
+}
+
+// 回溯：恢复 pos/vel 与吞噬状态，trail 保持原样
 function applyState(st){
   for (const s of st.bodies){
     const b = bodies.find(x => x.id === s.id);
     if (!b) continue;
-    b.pos.x = s.pos.x; b.pos.y = s.pos.y;
-    b.vel.x = s.vel.x; b.vel.y = s.vel.y;
+    b.pos.x = s.pos.x; b.pos.y = s.pos.y; b.pos.z = s.pos.z || 0;
+    b.vel.x = s.vel.x; b.vel.y = s.vel.y; b.vel.z = s.vel.z || 0;
+    b.prevX = s.pos.x; b.prevY = s.pos.y; b.prevZ = s.pos.z || 0;
+    if (s.sw !== undefined) b.swallowed = !!s.sw;  // 回溯到吞噬前 → 天体重新出现
   }
 }
 
 function newLine(parent, forkT){
   lineSeq++;
+  // base = 分叉瞬间从父线继承的历史快照（只放分叉点之前的部分）。
+  // 单独保存一份数组（元素是与父线共享的快照引用），这样以后父线截断/继续记录时，
+  // 已经分叉出去的子线不会丢失自己继承的历史。
+  const base = parent ? lineSnaps(parent).filter(s => s.t < forkT - 1e-9) : [];
   return {
     id: lineSeq,
     name: parent ? '分支 ' + lineSeq : '主线',
     parent,
     children: [],
-    forkT,      // 本条线开始记录的时刻
-    snaps: [],  // [{t, bodies:[{id,pos,vel}]}]
+    forkT,      // 从这一时刻开始偏离父线（子线自己的记录从此刻起）
+    base,       // 继承自父线的历史（分叉点之前）
+    snaps: [],  // 本条线自己记录的历史 [{t, bodies:[{id,type,mass,pos,vel}]}]
     color: `hsl(${(lineSeq*67)%360}, 75%, 62%)`,
   };
 }
 
-// 一条时间线的完整可见快照序列（根→该节点路径）
+// 一条时间线从头到当前的全部历史 = 继承段 + 自己记录的段
 function lineSnaps(node){
-  const chain = [];
-  for (let n = node; n; n = n.parent) chain.push(n);
-  chain.reverse();
-  const out = [];
-  for (let i = 0; i < chain.length; i++){
-    const next = chain[i+1];
-    for (const s of chain[i].snaps){
-      if (!next || s.t < next.forkT - 1e-9) out.push(s);
-    }
-  }
-  return out;
+  return node.base.length ? node.base.concat(node.snaps) : node.snaps;
 }
 
 function flattenLines(){
@@ -680,7 +1553,10 @@ function drawTimeline(){
     return;
   }
 
-  // ===== 统一缩放：所有线共用同一「像素↔时间」比例，最长的一条正好铺满宽度 =====
+  // ===== 统一缩放：所有线共用同一「像素↔时间」比例，时间跨度最大的一条正好铺满宽度 =====
+  // 共同的时间原点 t0 与比例 pxPerT；每条线按 depth 右移 depth*TL_INDENT 表示层次。
+  // pxPerT 取「所有线右端都不超出可用宽度」下的最大值 → 跨度最大的那条正好铺满宽度，
+  // 其余线按各自时间跨度（首快照 → 末快照）等比例缩短。记录增长时该值自动更新。
   let t0 = Infinity, t1 = -Infinity;
   for (const r of rows){
     if (!r.snaps.length) continue;
@@ -688,10 +1564,19 @@ function drawTimeline(){
     t1 = Math.max(t1, r.snaps[r.snaps.length-1].t);
   }
   if (!isFinite(t0)){ t0 = 0; t1 = 1; }
-  const maxDepth = rows.reduce((m, r) => Math.max(m, r.depth), 0);
-  const usable = Math.max(60, cw - TL_LABEL_W - TL_PAD*2 - maxDepth*TL_INDENT);
+  const avail = Math.max(60, cw - TL_LABEL_W - TL_PAD*2);
   const span = Math.max(1e-6, t1 - t0);
-  const pxPerT = usable / span;
+  // 所有线共用同一个比例 pxPerT：每条线的长度 = 自己的时间跨度 × pxPerT。
+  // 取所有线都不超出可用宽度的最大值；同 depth 的线中跨度最长者铺满，dep 更深的线因缩进可用宽度更小。
+  let pxPerT = Infinity;
+  for (const r of rows){
+    if (!r.snaps.length) continue;
+    const spanR = r.snaps[r.snaps.length-1].t - r.snaps[0].t;
+    const room = avail - r.depth*TL_INDENT;
+    if (spanR > 1e-9) pxPerT = Math.min(pxPerT, Math.max(1e-9, room) / spanR);
+  }
+  if (!isFinite(pxPerT)) pxPerT = avail / span;
+  // 起点统一在左（各线首快照都对应同一模拟时刻，通常 t0=0）；柱条从 xOf(首 t) 画到 xOf(末 t)
   const xOf = t => TL_LABEL_W + (t - t0) * pxPerT;
   tlMetrics = { rows, t0, pxPerT, left: TL_LABEL_W };
 
@@ -748,9 +1633,11 @@ function drawTimeline(){
     const x = xOf(timeline.scrubT) + r.depth*TL_INDENT;
     g.strokeStyle = '#ffd166';
     g.lineWidth = 2;
+    // 标尺竖线限制在本行内，避免盖住上下行的柱条
+    const cy0 = y - TL_ROW_H/2 + 3, cy1 = y + TL_ROW_H/2 - 3;
     g.beginPath();
-    g.moveTo(x, y - TL_ROW_H/2 + 3);
-    g.lineTo(x, y + TL_ROW_H/2 - 3);
+    g.moveTo(x, cy0);
+    g.lineTo(x, cy1);
     g.stroke();
     g.fillStyle = '#ffd166';
     g.beginPath();
@@ -792,13 +1679,11 @@ function scrubTo(row, clientX){
   const snaps = row.snaps;
   if (!snaps.length) return;
   const t = tlTimeAt(clientX, row);
-  let best = snaps[0];
-  for (const s of snaps){
-    if (Math.abs(s.t - t) < Math.abs(best.t - t)) best = s;
-  }
+  const best = nearestSnap(snaps, t) || snaps[0];
   timeline.active = row.node;
   timeline.scrubT = best.t;
   applyState(best);
+  if (selectedBody) syncFloatFields(selectedBody); // 回溯后小窗里的位置/速度同步刷新
   setStatus('回溯 ' + row.node.name + ' t=' + best.t.toFixed(3));
 }
 
@@ -808,8 +1693,12 @@ tlc.addEventListener('mousedown', e => {
   if (i < 0) return;
   const row = tlMetrics.rows[i];
   if (!row.snaps.length) return;
-  if (running){                 // 播放中拖动标尺 → 自动暂停
+  if (running){                 // 播放中拖动标尺 → 先固化当前线，再自动暂停（标尺不可直接拖动播放）
     running = false;
+    if (timeline.active){
+      timeline.scrubT = simTime;
+      recordSnapshot(true);
+    }
     setStatus('已暂停（拖动标尺回溯）');
   }
   scrubbing = true;
@@ -822,7 +1711,12 @@ tlc.addEventListener('mousemove', e => {
   if (i < 0) return;
   scrubTo(tlMetrics.rows[i], e.clientX);   // 竖向拖到另一条线即切换活动时间线
 });
-window.addEventListener('mouseup', () => { scrubbing = false; });
+window.addEventListener('mouseup', () => {
+  if (scrubbing && timeline.active){
+    simTime = timeline.scrubT;   // 回溯后从标尺所在时刻继续计时
+  }
+  scrubbing = false;
+});
 
 tlc.addEventListener('contextmenu', e => {
   e.preventDefault();
@@ -864,6 +1758,7 @@ function deleteLine(node){
     if (snaps.length){
       const last = snaps[snaps.length-1];
       timeline.scrubT = last.t;
+      simTime = last.t;
       applyState(last);
     } else {
       timeline.scrubT = 0;
@@ -873,17 +1768,32 @@ function deleteLine(node){
   setStatus('已删除 ' + removed.size + ' 条时间线');
 }
 
-function recordSnapshot(){
+function recordSnapshot(force){
   const node = timeline.active;
   if (!node) return;
   const last = node.snaps[node.snaps.length-1];
-  if (last && simTime - last.t < SNAP_MIN_DT) return;
-  node.snaps.push(captureState(simTime));
+  if (!force && last && simTime - last.t < SNAP_MIN_DT) return; // 去重：最小时间间隔
+  if (last && Math.abs(last.t - simTime) < 1e-12){
+    node.snaps[node.snaps.length-1] = captureState(simTime); // 同一时刻只保留最新
+  } else {
+    node.snaps.push(captureState(simTime));
+  }
   touchTimeline();
 }
 
 // ===== 分叉判定：点「播放」时决定「继续本线」还是「从当前时刻分出新线」 =====
+// 判定只看「当前物理状态」与「标尺所在时刻的历史快照」是否一致：
+//   一致   → 读取历史，截断该时刻之后的旧记录，在同一条线上继续追加（不分叉）；
+//   不一致 → 暂停期间改过位置/速度/质量/类型/数量，从该历史时刻分叉出子时间线，
+//            父线原有记录保持不变且不再追加。
+// 注意：暂停期间多次拖拽只累计为「最终状态差异」，只在点播放的这一刻判定一次，
+//      所以不会因为多次拖拽产生多条分支。
 function beginPlayback(){
+  // 播放前先恢复所有被黑洞吞噬的天体：回到本次播放前的初始状态，重新参与引力模拟。
+  // 这是一次真实的物理状态变化，因此会按分叉规则记录到新的时间线分支上。
+  const revived = reviveSwallowed(true);
+  updateHomeStates();
+
   if (!timeline.root){
     // 所有时间线都被删光 → 重新生成一条主时间线并继续记录
     const root = newLine(null, simTime);
@@ -893,15 +1803,18 @@ function beginPlayback(){
     timeline.scrubT = simTime;
     dirty = false;
     touchTimeline();
-    return null;
+    return { forked: false, name: root.name, fresh: true, revived };
   }
   if (!timeline.active) timeline.active = timeline.root;
 
   const node = timeline.active;
   const tNow = timeline.scrubT;
+  const snaps = lineSnaps(node);
+  const snapAt = nearestSnap(snaps, tNow);
+  const changed = !snapAt || !samePhysicalState(snapAt.bodies) || revived > 0;
 
-  if (dirty){
-    // 改过物理数据（拖拽位置 / 编辑属性 / 增删天体）→ 分叉出新的子时间线，原线记录保留
+  if (changed){
+    // 物理数据有变化 → 分叉出新的子时间线，原线记录保留
     const child = newLine(node, tNow);
     node.children.push(child);
     child.snaps.push(captureState(tNow));
@@ -910,16 +1823,21 @@ function beginPlayback(){
     simTime = tNow;
     dirty = false;
     touchTimeline();
-    return child.name;
+    return { forked: true, name: child.name, revived };
   }
 
-  // 未改动物理数据 → 读取历史：截断该时刻之后的记录，在本线上继续延伸
-  node.snaps = node.snaps.filter(s => s.t < tNow - 1e-9);
-  node.snaps.push(captureState(tNow));
+  // 物理数据无变化 → 读取历史：丢弃该时刻之后的记录，在本线上继续延伸
+  // （包括从父线继承来的那段里、位于该时刻之后的旧记录）
+  node.base = node.base.filter(s => s.t < tNow - 1e-9);
+  const cut = node.snaps.filter(s => s.t < tNow - 1e-9);
+  cut.push(captureState(tNow));
+  node.snaps = cut;
   if (node.parent && tNow < node.forkT - 1e-9) node.forkT = tNow; // 从继承段继续 → 本线起点前移
+  simTime = tNow;
   timeline.scrubT = tNow;
+  dirty = false;
   touchTimeline();
-  return null;
+  return { forked: false, name: node.name, revived };
 }
 
 function resetTimeline(){
@@ -931,6 +1849,7 @@ function resetTimeline(){
   lineSeq = 0;
   lastActiveRow = -1;
   hideLineMenu();
+  closeEdit();            // 天体被整体替换，取消选中
   touchTimeline();
 }
 
@@ -960,6 +1879,7 @@ let lastTime = performance.now();
 function loop(now){
   const dtReal = Math.min(0.05, (now - lastTime)/1000);
   lastTime = now;
+  updateCam3D(dtReal);
   if (running){
     stepPhysics();
     simTime += DT * speed;      // 模拟时间推进
@@ -968,6 +1888,15 @@ function loop(now){
   }
   draw();
   drawTimeline();
+  // 浮动小窗跟随选中天体：暂停时天体被拖动/改坐标后，保持间距重新贴合。
+  // 用户手动拖动过小窗（floatFollow=false）后不再跟随；播放中也不跟随。
+  if (selectedBody && floatFollow && !running && editFloatEl.style.display !== 'none'){
+    const s = w2s(selectedBody.pos);
+    if (!floatAnchor || Math.hypot(s.x - floatAnchor.x, s.y - floatAnchor.y) > 1){
+      placeFloat(selectedBody);
+      floatAnchor = { x: s.x, y: s.y };
+    }
+  }
   requestAnimationFrame(loop);
 }
 
